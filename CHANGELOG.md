@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — 2026-12-12
+
+- Shortened `manifest.json` description under Obsidian's 250-character Community Plugin limit (`191` chars).
+- Removed all `!important` overrides and `text-decoration-thickness` from `styles.css` (using high-specificity selectors and `border-bottom`) to pass Obsidian CSS Lint with zero warnings.
+
 ## 1.0.0 — 2026-12-12
 
 - Initial standalone release of **Taxonomy Note-Taker for Obsidian** (desktop & mobile compatible, zero Zotero dependency, automatic ZotFlow child-note highlight compatibility).
