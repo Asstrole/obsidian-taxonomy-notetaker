@@ -1,10 +1,12 @@
-# Taxonomy Note-Taker for Obsidian
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Note-Taker icon"> Taxonomy Note-Taker for Obsidian</h1>
 
 Keyboard-first **semantic text colors, background highlights, and colored underlines** (`Alt+1..9`), a **3-mode floating selection palette** (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline) with an embedded **`Aa` text-formatting menu** and **5-tier studio audio pronunciation (`🔊`)**, optional **softer dark-mode default prose**, and a **customizable 10-slot semantic palette** with JSON export/import.
 
 Works standalone in **any** Obsidian vault (desktop & mobile, zero Zotero dependency) — and automatically adapts highlight syntax when editing [ZotFlow](https://github.com/duanxianpi/obsidian-zotflow) child notes for lossless round-trip sync with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)**.
 
 > **Using Zotero 7 too?** Pair with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** and **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** for an identical cross-app note-taking palette.
+
+![Floating swatch bar preview](docs/preview.svg)
 
 ---
 
