@@ -1,0 +1,10 @@
+{
+  "id": "taxonomy-notetaker",
+  "name": "Taxonomy Note-Taker",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Keyboard-first semantic text colors, background highlights, and colored underlines (Alt+1..9, 3-mode floating palette with Aa formatting menu & 5-tier studio audio pronunciation, customizable palette settings, and optional soft dark-mode prose). Companion to Taxonomy Note-Taker for Zotero 7.",
+  "author": "Asstrole",
+  "authorUrl": "https://github.com/Asstrole",
+  "isDesktopOnly": false
+}

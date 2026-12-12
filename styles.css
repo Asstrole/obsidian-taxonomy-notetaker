@@ -1,0 +1,275 @@
+/* ==========================================================================
+   Taxonomy Note-Taker for Obsidian — Floating Palette, Formatting & Settings
+   ========================================================================== */
+
+.onenote-headword-lg {
+  font-size: 1.6em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* 1. Floating 3-Mode Swatch Bar */
+.tnt-floating-bar {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--background-secondary, #1e2026);
+  border: 1px solid var(--background-modifier-border, #484c58);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  user-select: none;
+  animation: tntFadeIn 0.1s ease-out;
+}
+
+@keyframes tntFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tnt-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover, rgba(128, 128, 128, 0.14));
+  margin-right: 2px;
+}
+
+.tnt-mode-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  height: 20px !important;
+  min-width: 21px !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  color: var(--text-muted) !important;
+  cursor: pointer;
+}
+
+.tnt-mode-btn:hover {
+  color: var(--text-normal) !important;
+}
+
+.tnt-mode-btn.is-active {
+  background: rgba(46, 168, 229, 0.22) !important;
+  border-color: rgba(46, 168, 229, 0.55) !important;
+  color: var(--interactive-accent, #2ea8e5) !important;
+}
+
+.tnt-dot {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  border: 1.5px solid rgba(128, 128, 128, 0.35) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+.tnt-dot.is-bgmode {
+  border-width: 2px !important;
+}
+
+.tnt-dot.is-umode {
+  background: var(--background-primary-alt, rgba(128, 128, 128, 0.12)) !important;
+  color: var(--text-normal) !important;
+  border-color: var(--background-modifier-border) !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 2.5px !important;
+  text-underline-offset: 1px !important;
+  font-size: 10px !important;
+}
+
+.tnt-dot:hover {
+  transform: scale(1.22);
+  border-color: var(--text-normal) !important;
+  box-shadow: 0 0 0 2px rgba(46, 168, 229, 0.48) !important;
+}
+
+.tnt-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--background-modifier-border);
+  margin: 0 2px;
+}
+
+.tnt-action {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 24px !important;
+  height: 22px !important;
+  min-width: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  color: var(--text-normal) !important;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.tnt-action:hover,
+.tnt-action.is-active {
+  background: var(--background-modifier-hover) !important;
+  border-color: var(--interactive-accent, #2ea8e5) !important;
+}
+
+.tnt-action.is-speaking {
+  background: rgba(46, 168, 229, 0.24) !important;
+  border-color: #2ea8e5 !important;
+  animation: tntSpeakPulse 0.8s ease-in-out infinite;
+}
+
+@keyframes tntSpeakPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.14); }
+}
+
+/* 2. Embedded Aa Text Formatting Popover */
+.tnt-fmt-popover {
+  position: fixed;
+  z-index: 10000;
+  width: 186px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  color: var(--text-normal);
+  user-select: none;
+}
+
+.tnt-fmt-row {
+  display: flex;
+  justify-content: space-around;
+  gap: 2px;
+}
+
+.tnt-fmt-btn {
+  flex: 1;
+  height: 26px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  font-size: 13px !important;
+  cursor: pointer;
+}
+
+.tnt-fmt-btn:hover,
+.tnt-fmt-item:hover {
+  background: var(--background-modifier-hover) !important;
+}
+
+.tnt-fmt-sep {
+  height: 1px;
+  background: var(--background-modifier-border);
+  margin: 3px 2px;
+}
+
+.tnt-fmt-item {
+  width: 100%;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  padding: 4px 8px !important;
+  height: auto !important;
+  border: none !important;
+  border-radius: 5px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  font-size: 12.5px !important;
+  cursor: pointer;
+}
+
+/* 3. Settings Tab & Import Modal */
+.tnt-palette-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 14px;
+}
+
+.tnt-palette-table th {
+  text-align: left;
+  font-size: 0.85em;
+  color: var(--text-muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tnt-palette-table td {
+  padding: 4px 6px;
+  vertical-align: middle;
+}
+
+.tnt-color-input {
+  width: 36px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.tnt-name-input {
+  width: 9.5em;
+}
+
+.tnt-label-input {
+  width: 100%;
+  min-width: 16em;
+}
+
+.tnt-import-textarea {
+  width: 100%;
+  min-height: 180px;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  margin: 8px 0 12px;
+}
+
+.tnt-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

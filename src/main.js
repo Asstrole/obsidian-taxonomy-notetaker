@@ -1,0 +1,1421 @@
+/* Taxonomy Note-Taker for Obsidian
+ *
+ * Keyboard-first semantic text colors, background highlights, and colored underlines
+ * (Alt+1..9, Alt+Shift+8 soft gray, Alt+Shift+5 large headword, Alt+0 clear),
+ * 3-mode floating selection palette ([A] Text · [🖍] Highlight · [U] Colored Underline)
+ * with embedded Aa Text Formatting menu and 5-tier Studio Audio Pronunciation (🔊),
+ * optional soft dark-mode prose, customizable 10-slot palette, and JSON export/import.
+ *
+ * Works in any Obsidian vault (desktop & mobile) and automatically adapts highlight
+ * markup inside ZotFlow standalone child-note editors for lossless Zotero 7 sync.
+ *
+ * Companion to Taxonomy Note-Taker for Zotero 7 (https://github.com/Asstrole/zotero-taxonomy-notetaker).
+ * License: MIT
+ */
+"use strict";
+
+const { Plugin, Notice, PluginSettingTab, Setting, Modal, requestUrl } = require("obsidian");
+
+const STYLE_ID = "tnt-obsidian-dynamic-style";
+const ZF_NOTE_VIEW = "zotflow-note-editor-view";
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+const DEFAULT_SLOTS = [
+  { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
+  { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
+  { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
+  { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
+  { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
+  { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
+  { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
+  { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
+  { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
+];
+
+const DEFAULT_SOFT_SLOT = {
+  num: "soft",
+  id: "soft",
+  emoji: "🩶",
+  hex: "#B0B4BC",
+  name: "Default Soft Gray",
+  label: "Explicit Soft Gray",
+  mark: "hl-default",
+};
+
+function cloneDefaultSlots() {
+  return DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+}
+
+const DEFAULT_SETTINGS = {
+  // Soft default dark-mode prose (opt-in by default so user themes are respected)
+  softProseEnabled: false,
+  softProseColor: "#B0B4BC",
+  softProseBoldColor: "#D0D4DC",
+
+  // Editable 9-slot palette + soft gray slot
+  slots: cloneDefaultSlots(),
+  softSlot: Object.assign({}, DEFAULT_SOFT_SLOT),
+
+  // Highlight & underline output
+  // "auto" = Zotero-native <span style="background-color: #hex80"> in ZotFlow note tabs, <mark class="hl-..."> in regular Markdown
+  // "mark" = always <mark class="hl-...">
+  // "span" = always <span style="background-color: #hex80">
+  highlightFormat: "auto",
+  backgroundAlpha: "80",
+  underlineThickness: "2px",
+
+  // Floating bar & controls
+  showFloatingBar: true,
+  floatingBarMinChars: 2,
+  floatingBarMode: "text", // "text" | "highlight" | "underline"
+  showDigits: true,
+  showFormatMenu: true,
+  showHeadwordButton: true,
+  headwordColor: "#2EA8E5",
+  showPronounce: true,
+  pronunciationAccent: "us", // "us" | "gb"
+  showContextMenu: true,
+};
+
+function validHex(v, fallback) {
+  let s = String(v || "").trim();
+  if (/^[0-9a-f]{6}$/i.test(s)) s = "#" + s;
+  return HEX_RE.test(s) ? s.toUpperCase() : fallback;
+}
+
+function hexToRgb(hex) {
+  const h = validHex(hex, "#888888").slice(1);
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function hexLuminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    c /= 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function stripColorMarkup(s) {
+  let prev = "";
+  let cur = String(s || "");
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur
+      .replace(/<span\s+[^>]*style=["'][^"']*(?:background-)?color:\s*[^"']+["'][^>]*>([\s\S]*?)<\/span>/gi, "$1")
+      .replace(/<font\s+color=["'][^"']+["']\s*>([\s\S]*?)<\/font>/gi, "$1")
+      .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1")
+      .replace(/<u\s+style=["'][^"']*text-decoration-color:\s*[^"']+["']\s*>([\s\S]*?)<\/u>/gi, "$1");
+  }
+  return cur;
+}
+
+function cleanPronounceText(raw) {
+  return String(raw || "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\([^)]*\)/g, "")
+    .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+class PaletteImportModal extends Modal {
+  constructor(app, plugin, onImported) {
+    super(app);
+    this.plugin = plugin;
+    this.onImported = onImported;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "Import Taxonomy Palette JSON" });
+    contentEl.createEl("p", {
+      cls: "tnt-modal-desc",
+      text: "Paste a Taxonomy Note-Taker palette JSON object exported from Obsidian or Zotero.",
+    });
+    const ta = contentEl.createEl("textarea", { cls: "tnt-import-textarea" });
+    ta.placeholder = '{ "version": 1, "slots": { "1": { "hex": "#FFD400", "name": "Yellow", "label": "..." } } }';
+    const row = contentEl.createDiv({ cls: "tnt-modal-actions" });
+    const cancelBtn = row.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const importBtn = row.createEl("button", { text: "Import Palette", cls: "mod-cta" });
+    importBtn.addEventListener("click", async () => {
+      try {
+        const parsed = JSON.parse(ta.value.trim());
+        await this.plugin.applyImportedPalette(parsed);
+        new Notice("Taxonomy palette imported.");
+        if (this.onImported) this.onImported();
+        this.close();
+      } catch (e) {
+        new Notice(`Invalid palette JSON: ${e.message || e}`);
+      }
+    });
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+class TaxonomyNotetakerSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    containerEl.addClass("tnt-settings-root");
+
+    new Setting(containerEl).setName("Taxonomy Note-Taker").setHeading();
+
+    // ── 1. Default note prose ───────────────────────────────────────────────
+    new Setting(containerEl).setName("Default note prose (dark mode)").setHeading();
+
+    new Setting(containerEl)
+      .setName("Softer default prose color in dark mode")
+      .setDesc("Renders uncolored dark-mode prose in a softer gray so Pure White (Alt+9) works as a crisp emphasis color. Does not modify Markdown files.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.softProseEnabled).onChange(async (val) => {
+          this.plugin.settings.softProseEnabled = val;
+          await this.plugin.saveSettings();
+          this.plugin.injectDynamicStyles();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Prose & bold colors")
+      .setDesc("Default dark-mode prose hex (default #B0B4BC) and bold hex (default #D0D4DC; empty = inherit).")
+      .addColorPicker((cp) =>
+        cp.setValue(validHex(this.plugin.settings.softProseColor, "#B0B4BC")).onChange(async (val) => {
+          this.plugin.settings.softProseColor = val.toUpperCase();
+          await this.plugin.saveSettings();
+          this.plugin.injectDynamicStyles();
+        })
+      )
+      .addText((tx) =>
+        tx
+          .setPlaceholder("#D0D4DC")
+          .setValue(this.plugin.settings.softProseBoldColor || "")
+          .onChange(async (val) => {
+            this.plugin.settings.softProseBoldColor = val.trim();
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+          })
+      );
+
+    // ── 2. Editable 10-slot palette ─────────────────────────────────────────
+    new Setting(containerEl).setName("Semantic color palette (Alt+1..9 & Alt+Shift+8)").setHeading();
+
+    const table = containerEl.createEl("table", { cls: "tnt-palette-table" });
+    const thead = table.createEl("thead");
+    const hrow = thead.createEl("tr");
+    for (const h of ["Key", "Color", "Name", "Semantic meaning"]) {
+      hrow.createEl("th", { text: h });
+    }
+    const tbody = table.createEl("tbody");
+
+    const addSlotRow = (slotObj, keyLabel) => {
+      const tr = tbody.createEl("tr");
+      tr.createEl("td").createEl("code", { text: keyLabel });
+
+      const colorTd = tr.createEl("td");
+      const picker = colorTd.createEl("input", { type: "color", cls: "tnt-color-input" });
+      picker.value = validHex(slotObj.hex, "#FFD400");
+      picker.addEventListener("input", async () => {
+        slotObj.hex = picker.value.toUpperCase();
+        await this.plugin.saveSettings();
+        this.plugin.injectDynamicStyles();
+      });
+
+      const nameTd = tr.createEl("td");
+      const nameInp = nameTd.createEl("input", { type: "text", cls: "tnt-name-input" });
+      nameInp.value = slotObj.name || "";
+      nameInp.addEventListener("change", async () => {
+        slotObj.name = nameInp.value.trim() || slotObj.name;
+        await this.plugin.saveSettings();
+      });
+
+      const labelTd = tr.createEl("td");
+      const labelInp = labelTd.createEl("input", { type: "text", cls: "tnt-label-input" });
+      labelInp.value = slotObj.label || "";
+      labelInp.addEventListener("change", async () => {
+        slotObj.label = labelInp.value.trim();
+        await this.plugin.saveSettings();
+      });
+    };
+
+    for (const slot of this.plugin.settings.slots) {
+      addSlotRow(slot, `Alt+${slot.num}`);
+    }
+    addSlotRow(this.plugin.settings.softSlot, "Alt+Shift+8");
+
+    new Setting(containerEl)
+      .setName("Highlight markup style")
+      .setDesc("Auto emits Zotero-compatible <span style=\"background-color: #hex80\"> inside ZotFlow child-note tabs and styled <mark> in regular Markdown notes.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("auto", "Auto (ZotFlow-aware: <span> in ZotFlow, <mark> in Markdown)")
+          .addOption("mark", "Always <mark class=\"hl-...\"> (Obsidian styled)")
+          .addOption("span", "Always <span style=\"background-color: #hex80\"> (Zotero 7 native)")
+          .setValue(this.plugin.settings.highlightFormat || "auto")
+          .onChange(async (val) => {
+            this.plugin.settings.highlightFormat = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Background opacity suffix & colored underline thickness")
+      .setDesc("Hex alpha appended to <span> background highlights (default 80 = 50%, matching Zotero 7) and CSS thickness for colored underlines (default 2px).")
+      .addText((tx) =>
+        tx
+          .setPlaceholder("80")
+          .setValue(this.plugin.settings.backgroundAlpha || "80")
+          .onChange(async (val) => {
+            const clean = val.trim().replace(/[^0-9a-f]/gi, "").slice(0, 2);
+            if (clean.length === 2) {
+              this.plugin.settings.backgroundAlpha = clean.toLowerCase();
+              await this.plugin.saveSettings();
+            }
+          })
+      )
+      .addText((tx) =>
+        tx
+          .setPlaceholder("2px")
+          .setValue(this.plugin.settings.underlineThickness || "2px")
+          .onChange(async (val) => {
+            this.plugin.settings.underlineThickness = val.trim() || "2px";
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+          })
+      );
+
+    // ── 3. Floating bar, formatting & pronunciation ─────────────────────────
+    new Setting(containerEl).setName("Floating palette, formatting & audio pronunciation").setHeading();
+
+    new Setting(containerEl)
+      .setName("Floating quick-swatch bar above selected text")
+      .setDesc("Shows the 3-mode (A Text · 🖍 Highlight · U Colored Underline) palette when selecting text in any note.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showFloatingBar).onChange(async (val) => {
+          this.plugin.settings.showFloatingBar = val;
+          await this.plugin.saveSettings();
+          if (!val) this.plugin.hideFloatingBar();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Minimum selection length")
+      .setDesc("Characters required before showing the floating bar (default 2).")
+      .addText((tx) =>
+        tx
+          .setPlaceholder("2")
+          .setValue(String(this.plugin.settings.floatingBarMinChars || 2))
+          .onChange(async (val) => {
+            const n = Math.max(1, Math.min(50, parseInt(val, 10) || 2));
+            this.plugin.settings.floatingBarMinChars = n;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Show shortcut digits (1–9) inside swatch dots")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showDigits).onChange(async (val) => {
+          this.plugin.settings.showDigits = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"Aa\" Text Formatting menu inside floating bar")
+      .setDesc("Quick access to Bold, Italic, Underline, Strikethrough, Sub/Superscript, Code, Headings 1–3, Lists, To-do, Block Quote, and Clear Formatting.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showFormatMenu).onChange(async (val) => {
+          this.plugin.settings.showFormatMenu = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"🔤\" Large Headword button (Alt+Shift+5)")
+      .setDesc("Formats selected words as a large colored headword without forced underline tags.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showHeadwordButton).onChange(async (val) => {
+          this.plugin.settings.showHeadwordButton = val;
+          await this.plugin.saveSettings();
+        })
+      )
+      .addColorPicker((cp) =>
+        cp.setValue(validHex(this.plugin.settings.headwordColor, "#2EA8E5")).onChange(async (val) => {
+          this.plugin.settings.headwordColor = val.toUpperCase();
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"🔊\" Studio Audio Pronunciation")
+      .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showPronounce).onChange(async (val) => {
+          this.plugin.settings.showPronounce = val;
+          await this.plugin.saveSettings();
+        })
+      )
+      .addDropdown((dd) =>
+        dd
+          .addOption("us", "US English (en-US)")
+          .addOption("gb", "UK English (en-GB)")
+          .setValue(this.plugin.settings.pronunciationAccent || "us")
+          .onChange(async (val) => {
+            this.plugin.settings.pronunciationAccent = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Show taxonomy submenus in the editor right-click menu")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showContextMenu).onChange(async (val) => {
+          this.plugin.settings.showContextMenu = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    // ── 4. Palette sync / reset ─────────────────────────────────────────────
+    new Setting(containerEl).setName("Palette backup, sync & reset").setHeading();
+
+    new Setting(containerEl)
+      .setName("Export / Import palette JSON")
+      .setDesc("Copy your palette configuration as JSON or paste a saved JSON preset to keep vaults and devices in sync.")
+      .addButton((btn) =>
+        btn.setButtonText("Copy Palette JSON").onClick(async () => {
+          const payload = this.plugin.exportPaletteJSON();
+          try {
+            await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+            new Notice("Copied Taxonomy Palette JSON to clipboard.");
+          } catch (e) {
+            new Notice(`Clipboard error: ${e.message || e}`);
+          }
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Import JSON…").onClick(() => {
+          new PaletteImportModal(this.app, this.plugin, () => this.display()).open();
+        })
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Reset Defaults")
+          .setWarning()
+          .onClick(async () => {
+            this.plugin.settings.slots = cloneDefaultSlots();
+            this.plugin.settings.softSlot = Object.assign({}, DEFAULT_SOFT_SLOT);
+            this.plugin.settings.backgroundAlpha = "80";
+            this.plugin.settings.underlineThickness = "2px";
+            this.plugin.settings.headwordColor = "#2EA8E5";
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+            new Notice("Taxonomy palette reset to defaults.");
+            this.display();
+          })
+      );
+  }
+}
+
+module.exports = class TaxonomyNotetakerPlugin extends Plugin {
+  async onload() {
+    await this.loadSettings();
+    this._barEl = null;
+    this._fmtEl = null;
+    this._barTimer = null;
+    this._pronAudioCache = new Map();
+    this._activePronAudio = null;
+
+    this.injectDynamicStyles();
+    this.registerCommands();
+    this.registerEditorContextMenu();
+    this.registerFloatingBarEvents();
+    this.addSettingTab(new TaxonomyNotetakerSettingTab(this.app, this));
+  }
+
+  onunload() {
+    this.hideFloatingBar();
+    document.getElementById(STYLE_ID)?.remove();
+    if (this._activePronAudio) {
+      try {
+        this._activePronAudio.pause();
+      } catch (_) {}
+      this._activePronAudio = null;
+    }
+    if (this._pronAudioCache) {
+      for (const u of this._pronAudioCache.values()) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch (_) {}
+      }
+      this._pronAudioCache.clear();
+    }
+  }
+
+  async loadSettings() {
+    const saved = (await this.loadData()) || {};
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    // Ensure all 9 slots and softSlot exist cleanly even across upgrades
+    if (!Array.isArray(this.settings.slots) || this.settings.slots.length !== 9) {
+      this.settings.slots = cloneDefaultSlots();
+    } else {
+      this.settings.slots = DEFAULT_SLOTS.map((def, i) => Object.assign({}, def, this.settings.slots[i] || {}));
+    }
+    this.settings.softSlot = Object.assign({}, DEFAULT_SOFT_SLOT, this.settings.softSlot || {});
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
+
+  exportPaletteJSON() {
+    const slots = {};
+    for (const s of this.settings.slots) {
+      slots[s.num] = { hex: validHex(s.hex, "#FFD400"), name: s.name, label: s.label };
+    }
+    slots.soft = {
+      hex: validHex(this.settings.softSlot.hex, "#B0B4BC"),
+      name: this.settings.softSlot.name,
+      label: this.settings.softSlot.label,
+    };
+    return {
+      version: 1,
+      prose: {
+        enabled: !!this.settings.softProseEnabled,
+        color: validHex(this.settings.softProseColor, "#B0B4BC"),
+        boldColor: this.settings.softProseBoldColor || "",
+      },
+      backgroundAlpha: this.settings.backgroundAlpha || "80",
+      underlineThickness: this.settings.underlineThickness || "2px",
+      slots,
+    };
+  }
+
+  async applyImportedPalette(obj) {
+    if (!obj || typeof obj !== "object") throw new Error("Expected JSON object");
+    if (obj.prose && typeof obj.prose === "object") {
+      if (typeof obj.prose.enabled === "boolean") this.settings.softProseEnabled = obj.prose.enabled;
+      if (obj.prose.color) this.settings.softProseColor = validHex(obj.prose.color, this.settings.softProseColor);
+      if (typeof obj.prose.boldColor === "string") this.settings.softProseBoldColor = obj.prose.boldColor.trim();
+    }
+    if (typeof obj.backgroundAlpha === "string" && /^[0-9a-f]{2}$/i.test(obj.backgroundAlpha)) {
+      this.settings.backgroundAlpha = obj.backgroundAlpha.toLowerCase();
+    }
+    if (typeof obj.underlineThickness === "string" && obj.underlineThickness.trim()) {
+      this.settings.underlineThickness = obj.underlineThickness.trim();
+    }
+    if (obj.slots && typeof obj.slots === "object") {
+      for (const s of this.settings.slots) {
+        const inc = obj.slots[s.num];
+        if (inc && typeof inc === "object") {
+          if (inc.hex) s.hex = validHex(inc.hex, s.hex);
+          if (typeof inc.name === "string" && inc.name.trim()) s.name = inc.name.trim();
+          if (typeof inc.label === "string") s.label = inc.label.trim();
+        }
+      }
+      if (obj.slots.soft && typeof obj.slots.soft === "object") {
+        const inc = obj.slots.soft;
+        if (inc.hex) this.settings.softSlot.hex = validHex(inc.hex, this.settings.softSlot.hex);
+        if (typeof inc.name === "string" && inc.name.trim()) this.settings.softSlot.name = inc.name.trim();
+        if (typeof inc.label === "string") this.settings.softSlot.label = inc.label.trim();
+      }
+    }
+    await this.saveSettings();
+    this.injectDynamicStyles();
+  }
+
+  injectDynamicStyles() {
+    let el = document.getElementById(STYLE_ID);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = STYLE_ID;
+      document.head.appendChild(el);
+    }
+    const rules = [];
+    const uThick = String(this.settings.underlineThickness || "2px").replace(/[^0-9.a-z%]/gi, "") || "2px";
+    rules.push(
+      `u[style*="text-decoration-color"] { text-decoration-thickness: ${uThick}; text-underline-offset: 2px; }`
+    );
+
+    // Dynamic <mark class="hl-..."> rules reflecting current slot hex colors
+    for (const s of this.settings.slots) {
+      const hex = validHex(s.hex, "#FFD400");
+      const [r, g, b] = hexToRgb(hex);
+      const isWhite = hex === "#FFFFFF";
+      const bgAlpha = isWhite ? 0.16 : 0.28;
+      const textCol = isWhite ? "#FFFFFF" : `color-mix(in srgb, ${hex} 35%, #ffffff)`;
+      rules.push(
+        `mark.${s.mark} { background-color: rgba(${r}, ${g}, ${b}, ${bgAlpha}); color: ${textCol}; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid ${hex}; }`
+      );
+    }
+    rules.push(
+      `mark.hl-default { background-color: transparent; color: ${validHex(this.settings.softSlot.hex, "#B0B4BC")}; padding: 0; }`
+    );
+
+    if (this.settings.softProseEnabled) {
+      const prose = validHex(this.settings.softProseColor, "#B0B4BC");
+      const bold = validHex(this.settings.softProseBoldColor, "");
+      rules.push(`.theme-dark { --text-normal: ${prose}; }`);
+      if (bold) {
+        rules.push(`.theme-dark .markdown-rendered strong, .theme-dark .cm-s-obsidian .cm-strong { color: ${bold}; }`);
+        rules.push(
+          `.theme-dark span[style*="color"] strong, .theme-dark font[color] strong, .theme-dark .cm-s-obsidian span[style*="color"] .cm-strong { color: inherit; }`
+        );
+      }
+    }
+    el.textContent = rules.join("\n");
+  }
+
+  // ── Editor resolution (standard Markdown + optional ZotFlow standalone note view) ──
+  getActiveEditorAnyView() {
+    const mdEd = this.app.workspace.activeEditor?.editor;
+    if (mdEd) return mdEd;
+    const leafView = this.app.workspace.activeLeaf?.view;
+    if (leafView?.editor && typeof leafView.editor.getSelection === "function") return leafView.editor;
+    if (leafView?.editor?.editor && typeof leafView.editor.editor.getSelection === "function") {
+      return leafView.editor.editor;
+    }
+    return null;
+  }
+
+  findNoteLeafForElement(el) {
+    const leafEl = el?.closest?.(".workspace-leaf");
+    if (!leafEl) return null;
+    let found = null;
+    this.app.workspace.iterateAllLeaves((l) => {
+      if (!found && (l.containerEl === leafEl || l.view?.containerEl?.contains?.(el))) {
+        found = l;
+      }
+    });
+    const vt = found?.view?.getViewType?.();
+    return vt === "markdown" || vt === ZF_NOTE_VIEW ? found : null;
+  }
+
+  getEditorApiForLeaf(leaf) {
+    const v = leaf?.view;
+    if (!v) return null;
+    if (v.getViewType?.() === "markdown") return v.editor || null;
+    if (v.getViewType?.() === ZF_NOTE_VIEW) {
+      const ed = v.editor?.editor || v.editor;
+      return ed && typeof ed.replaceSelection === "function" ? ed : null;
+    }
+    return null;
+  }
+
+  isZotFlowLeaf(leaf) {
+    const target = leaf || this.app.workspace.activeLeaf;
+    return target?.view?.getViewType?.() === ZF_NOTE_VIEW;
+  }
+
+  // ── Markup operations ──────────────────────────────────────────────────────
+  applyTextColor(editor, hex) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (!ed || !sel) {
+      new Notice("Select text first to apply taxonomy text color.");
+      return;
+    }
+    const clean = stripColorMarkup(sel);
+    ed.replaceSelection(`<span style="color: ${validHex(hex, "#FFD400")}">${clean}</span>`);
+  }
+
+  applyHighlight(editor, slot, leaf) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (!ed || !sel) {
+      new Notice("Select text first to apply taxonomy highlight.");
+      return;
+    }
+    const clean = stripColorMarkup(sel);
+    const fmt = this.settings.highlightFormat || "auto";
+    const useSpan = fmt === "span" || (fmt === "auto" && this.isZotFlowLeaf(leaf));
+    if (useSpan) {
+      const alpha = /^[0-9a-f]{2}$/i.test(this.settings.backgroundAlpha || "")
+        ? this.settings.backgroundAlpha.toLowerCase()
+        : "80";
+      const hex = validHex(slot.hex, "#FFD400").toLowerCase();
+      ed.replaceSelection(`<span style="background-color: ${hex}${alpha}">${clean}</span>`);
+    } else {
+      ed.replaceSelection(`<mark class="${slot.mark}">${clean}</mark>`);
+    }
+  }
+
+  applyColoredUnderline(editor, hex) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (!ed || !sel) {
+      new Notice("Select text first to apply colored underline.");
+      return;
+    }
+    const clean = stripColorMarkup(sel);
+    ed.replaceSelection(`<u style="text-decoration-color: ${validHex(hex, "#FF6666")}">${clean}</u>`);
+  }
+
+  applyHeadword(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (!ed || !sel) {
+      new Notice("Select a word first to format as a large headword.");
+      return;
+    }
+    const clean = stripColorMarkup(sel).trim();
+    const hex = validHex(this.settings.headwordColor, "#2EA8E5");
+    ed.replaceSelection(`<span class="onenote-headword-lg" style="color: ${hex}">${clean}</span> `);
+  }
+
+  clearFormattingColors(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (ed && sel) ed.replaceSelection(stripColorMarkup(sel));
+  }
+
+  toggleWrap(ed, openTok, closeTok = openTok) {
+    const sel = ed?.getSelection?.() || "";
+    if (!sel) return;
+    if (sel.startsWith(openTok) && sel.endsWith(closeTok) && sel.length >= openTok.length + closeTok.length) {
+      ed.replaceSelection(sel.slice(openTok.length, sel.length - closeTok.length));
+    } else {
+      ed.replaceSelection(`${openTok}${sel}${closeTok}`);
+    }
+  }
+
+  setLinePrefix(ed, prefix) {
+    if (!ed) return;
+    const from = ed.getCursor("from");
+    const to = ed.getCursor("to");
+    const startLine = Math.min(from.line, to.line);
+    const endLine = Math.max(from.line, to.line);
+    for (let ln = startLine; ln <= endLine; ln++) {
+      const raw = ed.getLine(ln) || "";
+      const stripped = raw.replace(/^(?:#{1,6}\s+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+|>\s+)/, "");
+      const next = prefix && raw.startsWith(prefix) ? stripped : `${prefix}${stripped}`;
+      ed.setLine(ln, next);
+    }
+  }
+
+  clearAllInlineAndBlockFormatting(ed) {
+    if (!ed) return;
+    const sel = ed.getSelection();
+    if (sel) {
+      let clean = stripColorMarkup(sel);
+      clean = clean
+        .replace(/<\/?(?:u|sub|sup|strong|b|em|i|s|del|code)>/gi, "")
+        .replace(/\*\*([\s\S]*?)\*\*/g, "$1")
+        .replace(/~~([\s\S]*?)~~/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/(^|[^\w*])\*([^*]+)\*(?!\*)/g, "$1$2");
+      ed.replaceSelection(clean);
+    }
+  }
+
+  // ── Commands & Hotkeys ─────────────────────────────────────────────────────
+  registerCommands() {
+    for (let i = 0; i < 9; i++) {
+      const num = String(i + 1);
+      const def = DEFAULT_SLOTS[i];
+      this.addCommand({
+        id: `taxonomy-text-${def.id}`,
+        name: `Taxonomy Text Color (${num}): ${def.emoji} ${def.name}`,
+        hotkeys: [{ modifiers: ["Alt"], key: num }],
+        callback: () => this.applyTextColor(null, this.settings.slots[i].hex),
+      });
+      this.addCommand({
+        id: `taxonomy-highlight-${def.id}`,
+        name: `Taxonomy Highlight (${num}): ${def.emoji} ${def.name}`,
+        callback: () => this.applyHighlight(null, this.settings.slots[i]),
+      });
+      this.addCommand({
+        id: `taxonomy-underline-${def.id}`,
+        name: `Taxonomy Colored Underline (${num}): ${def.emoji} ${def.name}`,
+        callback: () => this.applyColoredUnderline(null, this.settings.slots[i].hex),
+      });
+    }
+
+    this.addCommand({
+      id: "taxonomy-text-soft-gray",
+      name: "Taxonomy Text Color: 🩶 Default Soft Gray",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "8" }],
+      callback: () => this.applyTextColor(null, this.settings.softSlot.hex),
+    });
+
+    this.addCommand({
+      id: "taxonomy-headword-large",
+      name: "Taxonomy Headword: 🔤 Format Selected Word as Large Headword (No Underline)",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "5" }],
+      callback: () => this.applyHeadword(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-clear-all",
+      name: "Taxonomy Color: 🧹 Clear Inline Color, Highlight & Colored Underline",
+      hotkeys: [{ modifiers: ["Alt"], key: "0" }],
+      callback: () => this.clearFormattingColors(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-pronounce-selection",
+      name: "🔊 Pronounce Selected Word / Phrase (Studio Audio)",
+      callback: () => {
+        const ed = this.getActiveEditorAnyView();
+        const sel = cleanPronounceText(stripColorMarkup(ed?.getSelection?.() || ""));
+        if (sel) this.playWordPronunciation(sel);
+        else new Notice("Select a word or phrase first to pronounce it.");
+      },
+    });
+  }
+
+  // ── Right-click Editor Context Menu ────────────────────────────────────────
+  registerEditorContextMenu() {
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor) => {
+        if (!this.settings.showContextMenu) return;
+        const sel = editor?.getSelection?.() || "";
+        if (!sel) return;
+
+        menu.addSeparator();
+
+        // 1. Text Color submenu
+        menu.addItem((item) => {
+          item
+            .setTitle("🎨 Taxonomy Text Color")
+            .onClick(() => this.applyTextColor(editor, this.settings.slots[0].hex));
+          if (typeof item.setSubmenu === "function") {
+            const sub = item.setSubmenu();
+            for (const s of this.settings.slots) {
+              sub.addItem((si) =>
+                si
+                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""} (Alt+${s.num})`)
+                  .onClick(() => this.applyTextColor(editor, s.hex))
+              );
+            }
+            sub.addSeparator();
+            sub.addItem((si) =>
+              si
+                .setTitle(`🩶 ${this.settings.softSlot.name} (Alt+Shift+8)`)
+                .onClick(() => this.applyTextColor(editor, this.settings.softSlot.hex))
+            );
+          }
+        });
+
+        // 2. Background Highlight submenu
+        menu.addItem((item) => {
+          item
+            .setTitle("🖍️ Taxonomy Highlight")
+            .onClick(() => this.applyHighlight(editor, this.settings.slots[0]));
+          if (typeof item.setSubmenu === "function") {
+            const sub = item.setSubmenu();
+            for (const s of this.settings.slots) {
+              sub.addItem((si) =>
+                si
+                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
+                  .onClick(() => this.applyHighlight(editor, s))
+              );
+            }
+          }
+        });
+
+        // 3. Colored Underline submenu
+        menu.addItem((item) => {
+          item
+            .setTitle("🖊️ Taxonomy Colored Underline")
+            .onClick(() => this.applyColoredUnderline(editor, this.settings.slots[2].hex));
+          if (typeof item.setSubmenu === "function") {
+            const sub = item.setSubmenu();
+            for (const s of this.settings.slots) {
+              sub.addItem((si) =>
+                si
+                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
+                  .onClick(() => this.applyColoredUnderline(editor, s.hex))
+              );
+            }
+          }
+        });
+
+        if (this.settings.showHeadwordButton) {
+          menu.addItem((item) =>
+            item
+              .setTitle("🔤 Large Headword (Alt+Shift+5)")
+              .onClick(() => this.applyHeadword(editor))
+          );
+        }
+
+        menu.addItem((item) =>
+          item
+            .setTitle("🧹 Clear Color, Highlight & Underline (Alt+0)")
+            .onClick(() => this.clearFormattingColors(editor))
+        );
+
+        if (this.settings.showPronounce) {
+          const pron = cleanPronounceText(stripColorMarkup(sel));
+          if (pron && pron.length <= 60) {
+            const preview = pron.length > 28 ? pron.slice(0, 28) + "…" : pron;
+            menu.addItem((item) =>
+              item
+                .setTitle(`🔊 Pronounce "${preview}"`)
+                .onClick(() => this.playWordPronunciation(pron))
+            );
+          }
+        }
+      })
+    );
+  }
+
+  // ── 3-Mode Floating Selection Palette + Aa Formatting Popover ──────────────
+  hideFloatingBar() {
+    if (this._barTimer) {
+      window.clearTimeout(this._barTimer);
+      this._barTimer = null;
+    }
+    if (this._fmtEl) {
+      this._fmtEl.remove();
+      this._fmtEl = null;
+    }
+    if (this._barEl) {
+      this._barEl.remove();
+      this._barEl = null;
+    }
+  }
+
+  getSelectionRect(cmView) {
+    try {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const r = sel.getRangeAt(0).getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) return r;
+      }
+    } catch (_) {}
+    try {
+      if (cmView && typeof cmView.coordsAtPos === "function" && cmView.state?.selection?.main) {
+        const { from, to } = cmView.state.selection.main;
+        const a = cmView.coordsAtPos(from);
+        const b = cmView.coordsAtPos(to);
+        if (a && b) {
+          const left = Math.min(a.left, b.left);
+          const right = Math.max(a.right, b.right);
+          const top = Math.min(a.top, b.top);
+          const bottom = Math.max(a.bottom, b.bottom);
+          return { left, right, top, bottom, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  showFloatingBar(ed, cmView, noteLeaf) {
+    this.hideFloatingBar();
+    const rect = this.getSelectionRect(cmView);
+    if (!rect) return;
+
+    const bar = document.createElement("div");
+    bar.className = "tnt-floating-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Taxonomy Note-Taker palette");
+    bar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    const closeFmt = () => {
+      if (this._fmtEl) {
+        this._fmtEl.remove();
+        this._fmtEl = null;
+      }
+      bar.querySelector(".tnt-aa-btn")?.classList.remove("is-active");
+    };
+
+    const openFmt = (anchorBtn) => {
+      if (this._fmtEl) {
+        closeFmt();
+        return;
+      }
+      const pop = document.createElement("div");
+      pop.className = "tnt-fmt-popover";
+      pop.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      const addRow = (items) => {
+        const row = document.createElement("div");
+        row.className = "tnt-fmt-row";
+        for (const it of items) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "tnt-fmt-btn";
+          b.textContent = it.text;
+          b.title = it.title;
+          if (it.style) b.style.cssText = it.style;
+          b.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            it.run();
+            this.hideFloatingBar();
+          });
+          row.appendChild(b);
+        }
+        pop.appendChild(row);
+      };
+
+      addRow([
+        { text: "B", title: "Bold", style: "font-weight:800", run: () => this.toggleWrap(ed, "**") },
+        { text: "I", title: "Italic", style: "font-style:italic;font-family:Georgia,serif", run: () => this.toggleWrap(ed, "*") },
+        { text: "U", title: "Underline", style: "text-decoration:underline", run: () => this.toggleWrap(ed, "<u>", "</u>") },
+        { text: "S", title: "Strikethrough", style: "text-decoration:line-through", run: () => this.toggleWrap(ed, "~~") },
+      ]);
+      addRow([
+        { text: "X₂", title: "Subscript", run: () => this.toggleWrap(ed, "<sub>", "</sub>") },
+        { text: "X²", title: "Superscript", run: () => this.toggleWrap(ed, "<sup>", "</sup>") },
+        { text: "</>", title: "Inline Code", style: "font-family:monospace;font-size:11px", run: () => this.toggleWrap(ed, "`") },
+      ]);
+
+      const sep = document.createElement("div");
+      sep.className = "tnt-fmt-sep";
+      pop.appendChild(sep);
+
+      const blocks = [
+        { label: "Heading 1", style: "font-size:14.5px;font-weight:700", run: () => this.setLinePrefix(ed, "# ") },
+        { label: "Heading 2", style: "font-size:13px;font-weight:700", run: () => this.setLinePrefix(ed, "## ") },
+        { label: "Heading 3", style: "font-size:12px;font-weight:700", run: () => this.setLinePrefix(ed, "### ") },
+        { label: "Paragraph", run: () => this.setLinePrefix(ed, "") },
+        { label: "• Bulleted List", run: () => this.setLinePrefix(ed, "- ") },
+        { label: "☑ To-do List", run: () => this.setLinePrefix(ed, "- [ ] ") },
+        { label: "1. Numbered List", run: () => this.setLinePrefix(ed, "1. ") },
+        { label: "│ Block Quote", run: () => this.setLinePrefix(ed, "> ") },
+      ];
+      for (const blk of blocks) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tnt-fmt-item";
+        btn.textContent = blk.label;
+        if (blk.style) btn.style.cssText = blk.style;
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          blk.run();
+          this.hideFloatingBar();
+        });
+        pop.appendChild(btn);
+      }
+
+      const sep2 = document.createElement("div");
+      sep2.className = "tnt-fmt-sep";
+      pop.appendChild(sep2);
+
+      const clrFmt = document.createElement("button");
+      clrFmt.type = "button";
+      clrFmt.className = "tnt-fmt-item";
+      clrFmt.textContent = "Clear Formatting";
+      clrFmt.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.clearAllInlineAndBlockFormatting(ed);
+        this.hideFloatingBar();
+      });
+      pop.appendChild(clrFmt);
+
+      document.body.appendChild(pop);
+      anchorBtn.classList.add("is-active");
+      const br = anchorBtn.getBoundingClientRect();
+      const pw = pop.offsetWidth || 186;
+      const ph = pop.offsetHeight || 280;
+      const left = Math.max(8, Math.min(window.innerWidth - pw - 8, br.left));
+      let top = br.bottom + 6;
+      if (top + ph > window.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+      this._fmtEl = pop;
+    };
+
+    const reposition = () => {
+      const bw = bar.offsetWidth || 360;
+      const bh = bar.offsetHeight || 32;
+      const centerX = rect.left + rect.width / 2 - bw / 2;
+      const left = Math.max(8, Math.min(window.innerWidth - bw - 8, centerX));
+      let top = rect.top - bh - 8;
+      if (top < 8) top = Math.min(window.innerHeight - bh - 8, rect.bottom + 8);
+      bar.style.left = `${Math.round(left)}px`;
+      bar.style.top = `${Math.round(top)}px`;
+    };
+
+    const renderContents = () => {
+      closeFmt();
+      bar.textContent = "";
+      const mode =
+        this.settings.floatingBarMode === "highlight"
+          ? "highlight"
+          : this.settings.floatingBarMode === "underline"
+          ? "underline"
+          : "text";
+      const showDigits = !!this.settings.showDigits;
+
+      // 3-mode segmented switcher
+      const modes = document.createElement("span");
+      modes.className = "tnt-modes";
+      for (const ms of [
+        { id: "text", label: "A", title: "Mode: Text Color" },
+        { id: "highlight", label: "🖍", title: "Mode: Background Highlight" },
+        { id: "underline", label: "U", title: "Mode: Colored Underline", u: true },
+      ]) {
+        const mb = document.createElement("button");
+        mb.type = "button";
+        mb.className = "tnt-mode-btn" + (mode === ms.id ? " is-active" : "");
+        mb.textContent = ms.label;
+        if (ms.u) mb.style.textDecoration = "underline";
+        mb.title = ms.title;
+        mb.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.settings.floatingBarMode = ms.id;
+          this.saveSettings().catch(() => {});
+          renderContents();
+          reposition();
+        });
+        modes.appendChild(mb);
+      }
+      bar.appendChild(modes);
+
+      // 9 semantic color swatches
+      for (const slot of this.settings.slots) {
+        const hex = validHex(slot.hex, "#FFD400");
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className =
+          "tnt-dot" + (mode === "highlight" ? " is-bgmode" : mode === "underline" ? " is-umode" : "");
+        if (mode === "highlight") {
+          dot.style.backgroundColor = `${hex}80`;
+          dot.style.borderColor = hex;
+        } else if (mode === "underline") {
+          dot.style.textDecorationColor = hex;
+          dot.style.borderBottom = `2.5px solid ${hex}`;
+          dot.textContent = showDigits ? slot.num : "A";
+        } else {
+          dot.style.backgroundColor = hex;
+        }
+        if (mode !== "underline" && showDigits) {
+          dot.textContent = slot.num;
+          dot.style.color = hexLuminance(hex) > 0.45 ? "#1b1b1b" : "#ffffff";
+        }
+        const modeHint =
+          mode === "highlight"
+            ? " [Highlight]"
+            : mode === "underline"
+            ? " [Underline]"
+            : ` (Alt+${slot.num} · Shift+Click: highlight)`;
+        dot.title = `${slot.name}${slot.label ? ` — ${slot.label}` : ""}${modeHint}`;
+        dot.setAttribute("aria-label", dot.title);
+        dot.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (mode === "highlight" || (mode === "text" && e.shiftKey)) {
+            this.applyHighlight(ed, slot, noteLeaf);
+          } else if (mode === "underline") {
+            this.applyColoredUnderline(ed, hex);
+          } else {
+            this.applyTextColor(ed, hex);
+          }
+          this.hideFloatingBar();
+        });
+        bar.appendChild(dot);
+      }
+
+      // Soft gray dot in Text mode
+      if (mode === "text") {
+        const sepSoft = document.createElement("span");
+        sepSoft.className = "tnt-sep";
+        bar.appendChild(sepSoft);
+        const soft = this.settings.softSlot;
+        const softHex = validHex(soft.hex, "#B0B4BC");
+        const softDot = document.createElement("button");
+        softDot.type = "button";
+        softDot.className = "tnt-dot";
+        softDot.style.backgroundColor = softHex;
+        softDot.title = `${soft.name} (${softHex} · Alt+Shift+8)`;
+        softDot.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.applyTextColor(ed, softHex);
+          this.hideFloatingBar();
+        });
+        bar.appendChild(softDot);
+      }
+
+      const sep = document.createElement("span");
+      sep.className = "tnt-sep";
+      bar.appendChild(sep);
+
+      if (this.settings.showFormatMenu) {
+        const aaBtn = document.createElement("button");
+        aaBtn.type = "button";
+        aaBtn.className = "tnt-action tnt-aa-btn";
+        aaBtn.textContent = "Aa";
+        aaBtn.title = "Format Text (Bold, Italic, Underline, Headings, Lists…)";
+        aaBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openFmt(aaBtn);
+        });
+        bar.appendChild(aaBtn);
+      }
+
+      if (this.settings.showHeadwordButton) {
+        const hwBtn = document.createElement("button");
+        hwBtn.type = "button";
+        hwBtn.className = "tnt-action";
+        hwBtn.textContent = "🔤";
+        hwBtn.title = "Large Colored Headword (Alt+Shift+5, no forced underline)";
+        hwBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.applyHeadword(ed);
+          this.hideFloatingBar();
+        });
+        bar.appendChild(hwBtn);
+      }
+
+      const clrBtn = document.createElement("button");
+      clrBtn.type = "button";
+      clrBtn.className = "tnt-action";
+      clrBtn.textContent = "🧹";
+      clrBtn.title = "Clear Inline Color, Highlight & Colored Underline (Alt+0)";
+      clrBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.clearFormattingColors(ed);
+        this.hideFloatingBar();
+      });
+      bar.appendChild(clrBtn);
+
+      if (this.settings.showPronounce) {
+        const pronBtn = document.createElement("button");
+        pronBtn.type = "button";
+        pronBtn.className = "tnt-action";
+        pronBtn.textContent = "🔊";
+        pronBtn.title = "Pronounce Selected Word / Phrase (Studio Audio)";
+        pronBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sel = cleanPronounceText(stripColorMarkup(ed.getSelection() || ""));
+          if (sel) this.playWordPronunciation(sel, pronBtn);
+        });
+        bar.appendChild(pronBtn);
+      }
+    };
+
+    renderContents();
+    document.body.appendChild(bar);
+    reposition();
+    this._barEl = bar;
+  }
+
+  registerFloatingBarEvents() {
+    const scheduleCheck = (evt) => {
+      if (!this.settings.showFloatingBar) return;
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, input, textarea")) return;
+      const cmEl = evt.target?.closest?.(".cm-editor");
+      if (!cmEl) return;
+      const noteLeaf = this.findNoteLeafForElement(cmEl);
+      if (!noteLeaf) return;
+
+      if (this._barTimer) window.clearTimeout(this._barTimer);
+      this._barTimer = window.setTimeout(() => {
+        this._barTimer = null;
+        if (!this.settings.showFloatingBar) return;
+        const ed = this.getEditorApiForLeaf(noteLeaf) || this.getActiveEditorAnyView();
+        const sel = ed?.getSelection?.() || "";
+        const minChars = Math.max(1, parseInt(this.settings.floatingBarMinChars, 10) || 2);
+        if (sel.trim().length >= minChars) {
+          const cmView = ed?.cm || noteLeaf.view?.editor?.cm || noteLeaf.view?.editor?.editor?.cm;
+          this.showFloatingBar(ed, cmView, noteLeaf);
+        } else {
+          this.hideFloatingBar();
+        }
+      }, 30);
+    };
+
+    this.registerDomEvent(document, "mouseup", scheduleCheck);
+    this.registerDomEvent(document, "keyup", (evt) => {
+      if (evt.key === "Escape") {
+        this.hideFloatingBar();
+        return;
+      }
+      scheduleCheck(evt);
+    });
+    this.registerDomEvent(
+      document,
+      "mousedown",
+      (evt) => {
+        if (this._barEl && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover")) {
+          this.hideFloatingBar();
+        }
+      },
+      true
+    );
+    this.registerDomEvent(
+      document,
+      "keydown",
+      (evt) => {
+        if (evt.key === "Escape" && this._barEl) this.hideFloatingBar();
+      },
+      true
+    );
+    this.registerDomEvent(
+      document,
+      "scroll",
+      (evt) => {
+        if (this._barEl && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover")) {
+          this.hideFloatingBar();
+        }
+      },
+      true
+    );
+    this.registerDomEvent(window, "blur", () => this.hideFloatingBar());
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.hideFloatingBar()));
+  }
+
+  // ── 5-Tier Studio Audio Pronunciation Engine ───────────────────────────────
+  async playWordPronunciation(rawWord, triggerEl = null) {
+    const clean = cleanPronounceText(rawWord);
+    if (!clean) return;
+    const accent = this.settings.pronunciationAccent === "gb" ? "gb" : "us";
+    const key = `${accent}:${clean.toLowerCase()}`;
+
+    if (this._activePronAudio) {
+      try {
+        this._activePronAudio.pause();
+        this._activePronAudio.currentTime = 0;
+      } catch (_) {}
+      this._activePronAudio = null;
+    }
+
+    const markBusy = (on) => {
+      if (triggerEl && triggerEl.classList) triggerEl.classList.toggle("is-speaking", on);
+    };
+    markBusy(true);
+
+    const playBlobUrl = (blobUrl) =>
+      new Promise((resolve, reject) => {
+        const audio = new Audio(blobUrl);
+        this._activePronAudio = audio;
+        audio.onended = () => {
+          if (this._activePronAudio === audio) this._activePronAudio = null;
+          markBusy(false);
+          resolve(true);
+        };
+        audio.onerror = (e) => {
+          if (this._activePronAudio === audio) this._activePronAudio = null;
+          markBusy(false);
+          reject(e);
+        };
+        audio.play().catch((e) => {
+          markBusy(false);
+          reject(e);
+        });
+      });
+
+    try {
+      if (this._pronAudioCache.has(key)) {
+        await playBlobUrl(this._pronAudioCache.get(key));
+        return;
+      }
+
+      const fetchMp3Blob = async (url) => {
+        const res = await requestUrl({
+          url,
+          method: "GET",
+          headers: { "User-Agent": "Mozilla/5.0" },
+          throw: false,
+        });
+        if (res.status === 200 && res.arrayBuffer && res.arrayBuffer.byteLength > 400) {
+          return URL.createObjectURL(new Blob([res.arrayBuffer], { type: "audio/mpeg" }));
+        }
+        return null;
+      };
+
+      let blobUrl = null;
+      const lower = clean.toLowerCase();
+      const singleWord = /^[a-z]+(?:-[a-z]+)?$/.test(lower);
+      if (singleWord) {
+        const urls = [
+          `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(lower)}--_${accent}_1.mp3`,
+          `https://ssl.gstatic.com/dictionary/static/sounds/oxford/${encodeURIComponent(lower)}--_${accent}_1.mp3`,
+        ];
+        if (accent !== "us") {
+          urls.push(`https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(lower)}--_us_1.mp3`);
+        }
+        for (const u of urls) {
+          try {
+            blobUrl = await fetchMp3Blob(u);
+            if (blobUrl) break;
+          } catch (_) {}
+        }
+
+        if (!blobUrl) {
+          try {
+            const jres = await requestUrl({
+              url: `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(lower)}`,
+              method: "GET",
+              throw: false,
+            });
+            if (jres.status === 200 && Array.isArray(jres.json)) {
+              const prefRe = accent === "gb" ? /(?:uk|gb)\.mp3/i : /us\.mp3/i;
+              let audioUrl = "";
+              for (const entry of jres.json) {
+                for (const ph of entry.phonetics || []) {
+                  if (ph.audio && prefRe.test(ph.audio)) {
+                    audioUrl = ph.audio;
+                    break;
+                  }
+                  if (ph.audio && !audioUrl) audioUrl = ph.audio;
+                }
+                if (audioUrl && prefRe.test(audioUrl)) break;
+              }
+              if (audioUrl) blobUrl = await fetchMp3Blob(audioUrl);
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (!blobUrl) {
+        const tl = accent === "gb" ? "en-GB" : "en";
+        try {
+          blobUrl = await fetchMp3Blob(
+            `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(clean)}`
+          );
+        } catch (_) {}
+      }
+
+      if (blobUrl) {
+        this._pronAudioCache.set(key, blobUrl);
+        await playBlobUrl(blobUrl);
+        return;
+      }
+
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(clean);
+        utt.lang = accent === "gb" ? "en-GB" : "en-US";
+        utt.onend = () => markBusy(false);
+        utt.onerror = () => markBusy(false);
+        window.speechSynthesis.speak(utt);
+        return;
+      }
+
+      markBusy(false);
+      new Notice(`🔇 Could not play pronunciation for "${clean}"`);
+    } catch (err) {
+      markBusy(false);
+      new Notice(`🔇 Audio unavailable for "${clean}"`);
+    }
+  }
+};
