@@ -239,6 +239,15 @@ body .tnt-fmt-popover button.tnt-fmt-item {
   vertical-align: middle;
 }
 
+.tnt-show-cell {
+  text-align: center;
+  width: 38px;
+}
+
+.tnt-show-check {
+  cursor: pointer;
+}
+
 .tnt-color-input {
   width: 36px;
   height: 24px;

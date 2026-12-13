@@ -23,15 +23,15 @@ const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 const DEFAULT_SLOTS = [
-  { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
-  { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
-  { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
-  { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
-  { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
-  { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
-  { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
-  { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
-  { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
+  { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow",  enabled: true },
+  { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange",  enabled: true },
+  { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red",     enabled: true },
+  { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green",   enabled: true },
+  { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue",    enabled: true },
+  { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet",  enabled: true },
+  { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta", enabled: true },
+  { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray",    enabled: true },
+  { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white",   enabled: true },
 ];
 
 const DEFAULT_SOFT_SLOT = {
@@ -42,6 +42,7 @@ const DEFAULT_SOFT_SLOT = {
   name: "Default Soft Gray",
   label: "Explicit Soft Gray",
   mark: "hl-default",
+  enabled: true,
 };
 
 function cloneDefaultSlots() {
@@ -70,14 +71,321 @@ const DEFAULT_SETTINGS = {
   showFloatingBar: true,
   floatingBarMinChars: 2,
   floatingBarMode: "text", // "text" | "highlight" | "underline"
+  showModeText: true,
+  showModeHighlight: true,
+  showModeUnderline: true,
   showDigits: true,
   showFormatMenu: true,
   showHeadwordButton: true,
+  showClearButton: true,
   headwordColor: "#2EA8E5",
   showPronounce: true,
   pronunciationAccent: "us", // "us" | "gb"
   showContextMenu: true,
 };
+
+function getEnabledModesFromSettings(settings) {
+  const s = settings || DEFAULT_SETTINGS;
+  const modes = [];
+  if (s.showModeText !== false) modes.push("text");
+  if (s.showModeHighlight !== false) modes.push("highlight");
+  if (s.showModeUnderline !== false) modes.push("underline");
+  return modes;
+}
+
+function computeFloatingBarLayout(settings) {
+  const s = settings || DEFAULT_SETTINGS;
+  const enabledModes = getEnabledModesFromSettings(s);
+  const rawMode = s.floatingBarMode === "highlight" || s.floatingBarMode === "underline" ? s.floatingBarMode : "text";
+  const effectiveMode = enabledModes.length === 0 ? null : enabledModes.includes(rawMode) ? rawMode : enabledModes[0];
+  const showModeSwitcher = enabledModes.length >= 2;
+  const visibleSlots = effectiveMode ? (Array.isArray(s.slots) ? s.slots : DEFAULT_SLOTS).filter((sl) => sl && sl.enabled !== false) : [];
+  const showSoftSwatch = effectiveMode === "text" && s.softSlot?.enabled !== false;
+  const showSoftSep = showSoftSwatch && visibleSlots.length > 0;
+
+  const tools = [];
+  if (s.showFormatMenu !== false) tools.push("format");
+  if (s.showHeadwordButton !== false) tools.push("headword");
+  if (s.showClearButton !== false) tools.push("clear");
+  if (s.showPronounce !== false) tools.push("pronounce");
+
+  const hasLeftContent = showModeSwitcher || visibleSlots.length > 0 || showSoftSwatch;
+  const showToolsSep = tools.length > 0 && hasLeftContent;
+  const isEmpty = !hasLeftContent && tools.length === 0;
+
+  return {
+    enabledModes,
+    effectiveMode,
+    showModeSwitcher,
+    visibleSlots,
+    showSoftSwatch,
+    showSoftSep,
+    tools,
+    showToolsSep,
+    isEmpty,
+  };
+}
+
+function convertDigestItemsToVisualBookGroups(items, slots = null, softSlot = null) {
+  const groupsMap = new Map();
+  for (const it of items || []) {
+    if (!it || !String(it.text || "").trim()) continue;
+    const key = String(it.slotId || it.slotNum || it.hex || "custom");
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, {
+        _slotId: key,
+        slot: {
+          num: String(it.slotNum || "custom"),
+          hex: validHex(it.hex, "#64748B"),
+          name: String(it.slotName || "Highlighted"),
+          label: String(it.slotLabel || ""),
+          emoji: String(it.slotEmoji || "🎨"),
+        },
+        takeaways: [],
+        quotes: [],
+      });
+    }
+    groupsMap.get(key).quotes.push({
+      text: String(it.text).trim(),
+      reason: String(it.comment || "").trim(),
+      pageLabel: String(it.pageLabel || "").trim(),
+      linkUrl: String(it.linkUrl || "").trim(),
+    });
+  }
+  const order = slotSortOrder(slots, softSlot);
+  return [...groupsMap.values()]
+    .sort((a, b) => {
+      const ia = order.indexOf(a._slotId);
+      const ib = order.indexOf(b._slotId);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return String(a.slot.name).localeCompare(String(b.slot.name));
+    })
+    .map(({ _slotId, ...rest }) => rest);
+}
+
+function buildStandaloneExcalidrawBento(title, groups, { theme = "dark", sourceNotePath = "", dateISO = "" } = {}) {
+  const isLight = String(theme || "dark").toLowerCase() === "light";
+  const canvasBg = isLight ? "#f7f6f1" : "#12151e";
+  const heroBg = isLight ? "#ffffff" : "#1b2030";
+  const heroBorder = isLight ? "#1e293b" : "#44506d";
+  const heroTitle = isLight ? "#0f172a" : "#f8fafc";
+  const heroSub = isLight ? "#475569" : "#9aa8c2";
+  const bodyText = isLight ? "#1e293b" : "#e6ebf4";
+  const mutedText = isLight ? "#475569" : "#9aa6be";
+
+  const mix = (hexA, hexB, w) => {
+    const [r1, g1, b1] = hexToRgb(hexA);
+    const [r2, g2, b2] = hexToRgb(hexB);
+    const toH = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    return "#" + toH(r1 * w + r2 * (1 - w)) + toH(g1 * w + g2 * (1 - w)) + toH(b1 * w + b2 * (1 - w));
+  };
+
+  const wrap = (str, maxChars) => {
+    const out = [];
+    for (const para of String(str || "").replace(/\r\n?/g, "\n").split("\n")) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) continue;
+      let cur = "";
+      for (const w of words) {
+        if (!cur) cur = w;
+        else if (cur.length + 1 + w.length <= maxChars) cur += " " + w;
+        else { out.push(cur); cur = w; }
+      }
+      if (cur) out.push(cur);
+    }
+    return out.length ? out : [""];
+  };
+
+  let seq = 0;
+  const nextId = (p) => `${p}${++seq}tnt`;
+  const elements = [];
+  const pushRect = (x, y, w, h, stroke, bg, sw = 2, groupIds = [], link = null, round = true) => {
+    const el = {
+      id: nextId("r"),
+      type: "rectangle",
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.max(4, Math.round(w)),
+      height: Math.max(4, Math.round(h)),
+      angle: 0,
+      strokeColor: stroke,
+      backgroundColor: bg,
+      fillStyle: "solid",
+      strokeWidth: sw,
+      strokeStyle: "solid",
+      roughness: 0,
+      opacity: 100,
+      groupIds,
+      frameId: null,
+      roundness: round ? { type: 3 } : null,
+      seed: 1000 + seq * 17,
+      version: 1,
+      versionNonce: 2000 + seq * 31,
+      isDeleted: false,
+      boundElements: [],
+      updated: 1760000000000,
+      link: link || null,
+      locked: false,
+    };
+    elements.push(el);
+    return el;
+  };
+  const pushText = (x, y, w, h, text, fs, color, groupIds = [], link = null) => {
+    const clean = String(text || "").replace(/^(\s*)(#{1,6}\s)/gm, "$1＃ ");
+    const el = {
+      id: nextId("t"),
+      type: "text",
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.max(12, Math.round(w)),
+      height: Math.max(14, Math.round(h)),
+      angle: 0,
+      strokeColor: color,
+      backgroundColor: "transparent",
+      fillStyle: "solid",
+      strokeWidth: 1,
+      strokeStyle: "solid",
+      roughness: 0,
+      opacity: 100,
+      groupIds,
+      frameId: null,
+      roundness: null,
+      seed: 3000 + seq * 19,
+      version: 1,
+      versionNonce: 4000 + seq * 29,
+      isDeleted: false,
+      boundElements: [],
+      updated: 1760000000000,
+      link: link || null,
+      locked: false,
+      text: clean,
+      rawText: clean,
+      originalText: clean,
+      fontSize: fs,
+      fontFamily: 2,
+      textAlign: "left",
+      verticalAlign: "top",
+      containerId: null,
+      autoResize: true,
+      lineHeight: 1.32,
+    };
+    elements.push(el);
+    return el;
+  };
+
+  const W = 1800;
+  const G = 28;
+  const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+  const safeGroups = (Array.isArray(groups) ? groups : []).filter((g) => g && Array.isArray(g.quotes) && g.quotes.length);
+  const totalQ = safeGroups.reduce((a, g) => a + g.quotes.length, 0);
+
+  // Hero banner
+  const heroG = ["grp_hero"];
+  const titleLines = wrap(title || "Taxonomy Visual Book", 66);
+  const titleH = Math.ceil(titleLines.length * 28 * 1.25);
+  const heroH = 26 + titleH + 10 + 22 + 24;
+  const srcLink = sourceNotePath ? `[[${sourceNotePath.replace(/\.md$/i, "")}]]` : null;
+  pushRect(0, 0, W, heroH, heroBorder, heroBg, 2.5, heroG, srcLink);
+  pushText(28, 24, W - 56, titleH, titleLines.join("\n"), 28, heroTitle, heroG, srcLink);
+  pushText(
+    28,
+    24 + titleH + 10,
+    W - 56,
+    22,
+    `🎨 Taxonomy Note-Taker Visual Book  ·  ${totalQ} passage(s) across ${safeGroups.length} category card(s)  ·  ${dateStr}`,
+    14,
+    heroSub,
+    heroG
+  );
+
+  let curY = heroH + G;
+  const colW = safeGroups.length === 1 ? W : Math.floor((W - G) / 2);
+  const colX = safeGroups.length === 1 ? [0] : [0, colW + G];
+  const colY = safeGroups.length === 1 ? [curY] : [curY, curY];
+  const maxChars = safeGroups.length === 1 ? 120 : 66;
+
+  for (let gi = 0; gi < safeGroups.length; gi++) {
+    const g = safeGroups[gi];
+    const hex = validHex(g.slot?.hex, "#64748B");
+    const lum = hexLuminance(hex);
+    const border = isLight && lum > 0.72 ? mix(hex, "#334155", 0.45) : !isLight && lum < 0.14 ? mix(hex, "#cbd5e1", 0.45) : hex;
+    const cardBg = isLight ? mix(border, "#ffffff", 0.08) : mix(border, "#181d29", 0.12);
+    const headerBg = isLight ? mix(border, "#ffffff", 0.22) : mix(border, "#1a202e", 0.24);
+    const quoteBg = isLight ? "#ffffff" : mix(border, "#131722", 0.08);
+    const headerTxt = isLight ? "#0f172a" : "#f8fafc";
+
+    const headText = `${g.slot?.emoji ? g.slot.emoji + " " : ""}${g.slot?.name || "Category"} (${g.quotes.length})`;
+    const headLines = wrap(headText, Math.floor(maxChars * 0.75));
+    const headH = 14 + Math.ceil(headLines.length * 18 * 1.25) + (g.slot?.label ? 22 : 0) + 12;
+
+    const qSpecs = g.quotes.slice(0, 14).map((q) => {
+      const pfx = q.pageLabel ? ` — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+      const ql = wrap(`“${q.text}”${pfx}`, maxChars - 6);
+      const qh = Math.ceil(ql.length * 14 * 1.32);
+      const rl = q.reason ? wrap(`↳ ${q.reason}`, maxChars - 4) : [];
+      const rh = rl.length ? Math.ceil(rl.length * 12.5 * 1.3) : 0;
+      return { ql, qh, rl, rh, boxH: 10 + qh + (rh ? 6 + rh : 0) + 10, link: q.linkUrl || null };
+    });
+
+    const cardH = headH + 14 + qSpecs.reduce((a, q) => a + q.boxH + 10, 0) + 12;
+    const col = colY.length === 1 ? 0 : colY[0] <= colY[1] ? 0 : 1;
+    const cx = colX[col];
+    const cy = colY[col];
+    const grp = [`grp_cat_${gi}`];
+
+    pushRect(cx, cy, colW, cardH, border, cardBg, 2, grp);
+    pushRect(cx + 8, cy + 2, colW - 10, headH - 2, "transparent", headerBg, 0, grp, null, false);
+    pushRect(cx + 2, cy + 2, 6, cardH - 4, "transparent", border, 0, grp, null, false);
+    pushText(cx + 22, cy + 14, colW - 40, Math.ceil(headLines.length * 18 * 1.25), headLines.join("\n"), 18, headerTxt, grp);
+    if (g.slot?.label) {
+      pushText(cx + 22, cy + 14 + Math.ceil(headLines.length * 18 * 1.25) + 2, colW - 40, 18, String(g.slot.label), 13, mutedText, grp);
+    }
+
+    let qy = cy + headH + 14;
+    for (const qs of qSpecs) {
+      pushRect(cx + 22, qy, colW - 42, qs.boxH, border, quoteBg, 1, grp, qs.link);
+      pushText(cx + 34, qy + 10, colW - 66, qs.qh, qs.ql.join("\n"), 14, bodyText, grp, qs.link);
+      if (qs.rh) {
+        pushText(cx + 34, qy + 10 + qs.qh + 6, colW - 66, qs.rh, qs.rl.join("\n"), 12.5, mutedText, grp, qs.link);
+      }
+      qy += qs.boxH + 10;
+    }
+    colY[col] += cardH + G;
+  }
+
+  const textEntries = elements.filter((e) => e.type === "text" && e.text).map((e) => `${e.text} ^${e.id}`);
+  const linkEntries = elements.filter((e) => e.link).map((e) => `${e.id}: ${e.link}`);
+  const drawing = {
+    type: "excalidraw",
+    version: 2,
+    source: "https://github.com/zsviczian/obsidian-excalidraw-plugin",
+    elements,
+    appState: { theme: isLight ? "light" : "dark", viewBackgroundColor: canvasBg, currentItemFontFamily: 2, gridSize: null },
+    files: {},
+  };
+
+  const parts = [
+    "---",
+    "excalidraw-plugin: parsed",
+    "tags:",
+    "  - excalidraw",
+    "  - visual-summary",
+    `generated: "${dateStr}"`,
+    "---",
+    "==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠==",
+    "",
+    "# Excalidraw Data",
+    "",
+    "## Text Elements",
+    textEntries.join("\n\n"),
+    "",
+  ];
+  if (linkEntries.length) parts.push("## Element Links", linkEntries.join("\n\n"), "");
+  parts.push("%%", "## Drawing", "```json", JSON.stringify(drawing, null, 2), "```", "%%", "");
+  return { markdown: parts.join("\n"), elements, drawing };
+}
 
 function validHex(v, fallback) {
   let s = String(v || "").trim();
@@ -690,6 +998,9 @@ class TaxonomyDigestModal extends Modal {
     this.noteItems = noteItems || [];
     this.pdfItems = opts.pdfItems || [];
     this.editor = editor || null;
+    this.sourceFile = opts.sourceFile || null;
+    this.zCtx = opts.zCtx || null;
+    this.citekey = opts.citekey || "";
     this.sourceMode = opts.initialSource || (this.noteItems.length ? "note" : this.pdfItems.length ? "pdf" : "note");
     this.activeSlotId = "all";
     this.query = "";
@@ -920,6 +1231,20 @@ class TaxonomyDigestModal extends Modal {
       }
     });
 
+    const vbBtn = footer.createEl("button", { text: "🎨 Export as Visual Book" });
+    vbBtn.addEventListener("click", async () => {
+      const filtered = getFiltered();
+      if (!filtered.length) return;
+      this.close();
+      await this.plugin.exportDigestAsVisualBook({
+        title: this.noteTitle,
+        items: filtered,
+        sourceFile: this.sourceFile,
+        zCtx: this.zCtx,
+        citekey: this.citekey,
+      });
+    });
+
     footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
 
     renderSources();
@@ -1022,16 +1347,30 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     // ── 2. Editable 10-slot palette ─────────────────────────────────────────
     new Setting(containerEl).setName("Semantic color palette (Alt+1..9 & Alt+Shift+8)").setHeading();
 
+    containerEl.createEl("p", {
+      cls: "tnt-modal-desc",
+      text: "Uncheck Show on any color to hide it from the floating palette, right-click submenus, and legend table for a sleek truncated palette. Existing passages in notes remain recognized in Taxonomy Digest.",
+    });
+
     const table = containerEl.createEl("table", { cls: "tnt-palette-table" });
     const thead = table.createEl("thead");
     const hrow = thead.createEl("tr");
-    for (const h of ["Key", "Color", "Name", "Semantic meaning"]) {
+    for (const h of ["Show", "Key", "Color", "Name", "Semantic meaning"]) {
       hrow.createEl("th", { text: h });
     }
     const tbody = table.createEl("tbody");
 
     const addSlotRow = (slotObj, keyLabel) => {
       const tr = tbody.createEl("tr");
+      const showTd = tr.createEl("td", { cls: "tnt-show-cell" });
+      const showCb = showTd.createEl("input", { type: "checkbox", cls: "tnt-show-check" });
+      showCb.checked = slotObj.enabled !== false;
+      showCb.title = `Show ${slotObj.name || keyLabel} in palette & menus`;
+      showCb.addEventListener("change", async () => {
+        slotObj.enabled = showCb.checked;
+        await this.plugin.saveSettings();
+      });
+
       tr.createEl("td").createEl("code", { text: keyLabel });
 
       const colorTd = tr.createEl("td");
@@ -1144,6 +1483,34 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Include \"[A]\" Text Color mode")
+      .setDesc("If only 1 mode is enabled across A / 🖍 / U̲, the floating bar auto-switches to that mode and hides the mode-toggle pill.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showModeText !== false).onChange(async (val) => {
+          this.plugin.settings.showModeText = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"[🖍]\" Background Highlight mode")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showModeHighlight !== false).onChange(async (val) => {
+          this.plugin.settings.showModeHighlight = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"[U̲]\" Colored Underline mode")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showModeUnderline !== false).onChange(async (val) => {
+          this.plugin.settings.showModeUnderline = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("Include \"Aa\" Text Formatting menu inside floating bar")
       .setDesc("Quick access to Bold, Italic, Underline, Strikethrough, Sub/Superscript, Code, Headings 1–3, Lists, To-do, Block Quote, and Clear Formatting.")
       .addToggle((tg) =>
@@ -1165,6 +1532,16 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       .addColorPicker((cp) =>
         cp.setValue(validHex(this.plugin.settings.headwordColor, "#2EA8E5")).onChange(async (val) => {
           this.plugin.settings.headwordColor = val.toUpperCase();
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include \"🧹\" Clear Color/Highlight/Underline button")
+      .setDesc("Quick button to clear all taxonomy colors, highlights, and underlines on the selection (Alt+0 shortcut always works).")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showClearButton !== false).onChange(async (val) => {
+          this.plugin.settings.showClearButton = val;
           await this.plugin.saveSettings();
         })
       );
@@ -1282,9 +1659,22 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     if (!Array.isArray(this.settings.slots) || this.settings.slots.length !== 9) {
       this.settings.slots = cloneDefaultSlots();
     } else {
-      this.settings.slots = DEFAULT_SLOTS.map((def, i) => Object.assign({}, def, this.settings.slots[i] || {}));
+      this.settings.slots = DEFAULT_SLOTS.map((def, i) => {
+        const merged = Object.assign({}, def, this.settings.slots[i] || {});
+        merged.enabled = merged.enabled !== false;
+        return merged;
+      });
     }
     this.settings.softSlot = Object.assign({}, DEFAULT_SOFT_SLOT, this.settings.softSlot || {});
+    this.settings.softSlot.enabled = this.settings.softSlot.enabled !== false;
+  }
+
+  getVisibleSlots() {
+    return (Array.isArray(this.settings.slots) ? this.settings.slots : DEFAULT_SLOTS).filter((s) => s && s.enabled !== false);
+  }
+
+  isSoftSlotVisible() {
+    return this.settings.softSlot?.enabled !== false;
   }
 
   async saveSettings() {
@@ -1294,12 +1684,18 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   exportPaletteJSON() {
     const slots = {};
     for (const s of this.settings.slots) {
-      slots[s.num] = { hex: validHex(s.hex, "#FFD400"), name: s.name, label: s.label };
+      slots[s.num] = {
+        hex: validHex(s.hex, "#FFD400"),
+        name: s.name,
+        label: s.label,
+        enabled: s.enabled !== false,
+      };
     }
     slots.soft = {
       hex: validHex(this.settings.softSlot.hex, "#B0B4BC"),
       name: this.settings.softSlot.name,
       label: this.settings.softSlot.label,
+      enabled: this.settings.softSlot.enabled !== false,
     };
     return {
       version: 1,
@@ -1334,6 +1730,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (inc.hex) s.hex = validHex(inc.hex, s.hex);
           if (typeof inc.name === "string" && inc.name.trim()) s.name = inc.name.trim();
           if (typeof inc.label === "string") s.label = inc.label.trim();
+          if (typeof inc.enabled === "boolean") s.enabled = inc.enabled;
         }
       }
       if (obj.slots.soft && typeof obj.slots.soft === "object") {
@@ -1341,6 +1738,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (inc.hex) this.settings.softSlot.hex = validHex(inc.hex, this.settings.softSlot.hex);
         if (typeof inc.name === "string" && inc.name.trim()) this.settings.softSlot.name = inc.name.trim();
         if (typeof inc.label === "string") this.settings.softSlot.label = inc.label.trim();
+        if (typeof inc.enabled === "boolean") this.settings.softSlot.enabled = inc.enabled;
       }
     }
     await this.saveSettings();
@@ -1506,7 +1904,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   cycleFloatingBarMode() {
-    const order = ["text", "highlight", "underline"];
+    const enabled = getEnabledModesFromSettings(this.settings);
+    const order = enabled.length ? enabled : ["text", "highlight", "underline"];
     const cur = order.indexOf(this.settings.floatingBarMode);
     const next = order[(cur + 1) % order.length];
     this.settings.floatingBarMode = next;
@@ -1738,6 +2137,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
               new TaxonomyDigestModal(this.app, this, parsed.key, [], null, {
                 pdfItems,
                 initialSource: "pdf",
+                zCtx: {
+                  mode: "zotero",
+                  libraryID: parsed.groupID ? String(parsed.groupID) : String(this.getDefaultZoteroLibraryId() || ""),
+                  key: parsed.key,
+                  attachmentOnly: false,
+                  title: parsed.key,
+                },
               }).open();
             });
         });
@@ -1785,7 +2191,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const title =
         (typeof leafView.getDisplayText === "function" && leafView.getDisplayText()) || "PDF Annotations";
       const pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID, attachmentKey });
-      new TaxonomyDigestModal(this.app, this, title, [], null, { pdfItems, initialSource: "pdf" }).open();
+      new TaxonomyDigestModal(this.app, this, title, [], null, {
+        pdfItems,
+        initialSource: "pdf",
+        zCtx: attachmentKey ? { mode: "zotero", libraryID: String(libraryID || ""), key: attachmentKey, attachmentOnly: true, title } : null,
+      }).open();
       return;
     }
 
@@ -1806,18 +2216,30 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const noteItems = extractCodedPassages(content, this.settings.slots, this.settings.softSlot);
 
     let pdfItems = [];
+    let resolvedZCtx = null;
+    let citekey = "";
     if (viewType === ZF_NOTE_VIEW && leafView?.noteItem?.parentItem) {
       const ni = leafView.noteItem;
+      const libVal = Number(ni.libraryID || this.getDefaultZoteroLibraryId());
+      const pKey = String(ni.parentItem).trim();
+      resolvedZCtx = { mode: "zotero", libraryID: Number.isFinite(libVal) ? String(libVal) : "", key: pKey, attachmentOnly: false, title };
       pdfItems = await this.resolvePdfAnnotationsForItem({
-        libraryID: Number(ni.libraryID || this.getDefaultZoteroLibraryId()),
-        parentKey: String(ni.parentItem).trim(),
+        libraryID: libVal,
+        parentKey: pKey,
       });
     } else if (leafView?.file) {
       const cache = this.app.metadataCache?.getFileCache?.(leafView.file);
       const fm = cache?.frontmatter;
+      if (fm) {
+        citekey = String(fm.citekey || fm["citation-key"] || fm["zotero-citekey"] || "").replace(/^@/, "").trim();
+      }
+      if (!citekey && /^@[A-Za-z0-9_:-]+$/.test(leafView.file.basename || "")) {
+        citekey = leafView.file.basename.slice(1);
+      }
       const zKey = fm && String(fm["zotero-key"] || fm["item-key"] || fm["zotero_key"] || "").trim();
       const libId = fm && fm["library-id"] != null ? Number(fm["library-id"]) : this.getDefaultZoteroLibraryId();
       if (zKey && /^[A-Z0-9]{8}$/i.test(zKey)) {
+        resolvedZCtx = { mode: "zotero", libraryID: Number.isFinite(libId) ? String(libId) : "", key: zKey.toUpperCase(), attachmentOnly: false, title };
         pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID: libId, parentKey: zKey });
       } else {
         // Fallback: inspect ZotLit / ZotFlow PDF links in note body
@@ -1827,16 +2249,20 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           const mZf = /obsidian:\/\/zotflow\?[^)\s]*type=open-attachment[^)\s]*key=([A-Z0-9]{8})/i.exec(raw);
           if (mZf) {
             const mLib = /libraryID=(\d+)/i.exec(raw);
+            const lNum = mLib ? Number(mLib[1]) : this.getDefaultZoteroLibraryId();
+            resolvedZCtx = { mode: "zotero", libraryID: Number.isFinite(lNum) ? String(lNum) : "", key: mZf[1].toUpperCase(), attachmentOnly: true, title };
             pdfItems = await this.resolvePdfAnnotationsForItem({
-              libraryID: mLib ? Number(mLib[1]) : this.getDefaultZoteroLibraryId(),
+              libraryID: lNum,
               attachmentKey: mZf[1],
             });
             break;
           }
           const mZot = /zotero:\/\/open-pdf\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8})/i.exec(raw);
           if (mZot) {
+            const lNum = mZot[1] ? Number(mZot[1]) : this.getDefaultZoteroLibraryId();
+            resolvedZCtx = { mode: "zotero", libraryID: Number.isFinite(lNum) ? String(lNum) : "", key: mZot[2].toUpperCase(), attachmentOnly: true, title };
             pdfItems = await this.resolvePdfAnnotationsForItem({
-              libraryID: mZot[1] ? Number(mZot[1]) : this.getDefaultZoteroLibraryId(),
+              libraryID: lNum,
               attachmentKey: mZot[2],
               groupID: mZot[1] || null,
             });
@@ -1847,7 +2273,74 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     const initialSource = !noteItems.length && pdfItems.length ? "pdf" : "note";
-    new TaxonomyDigestModal(this.app, this, title, noteItems, ed, { pdfItems, initialSource }).open();
+    new TaxonomyDigestModal(this.app, this, title, noteItems, ed, {
+      pdfItems,
+      initialSource,
+      sourceFile: leafView?.file || null,
+      zCtx: resolvedZCtx,
+      citekey,
+    }).open();
+  }
+
+  async exportDigestAsVisualBook({ title = "Taxonomy Digest", items = [], sourceFile = null, zCtx = null, citekey = "" } = {}) {
+    const groups = convertDigestItemsToVisualBookGroups(items, this.settings.slots, this.settings.softSlot);
+    if (!groups.length) {
+      new Notice("No coded passages available to export as a Visual Book.");
+      return null;
+    }
+
+    // 1. Layer 1 -> Layer 2 handoff when Taxonomy PDF Triage (>= 1.2.1) is installed
+    const triage = this.app.plugins?.plugins?.["taxonomy-pdf-triage"];
+    if (triage && typeof triage.generateVisualBookFromDigest === "function") {
+      return await triage.generateVisualBookFromDigest({
+        title,
+        groups,
+        sourceNote: sourceFile,
+        zCtx,
+        citekey,
+      });
+    }
+
+    // 2. Built-in zero-dependency Excalidraw Bento fallback (works without Taxonomy PDF Triage)
+    const isLight = typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light");
+    const rendered = buildStandaloneExcalidrawBento(title, groups, {
+      theme: isLight ? "light" : "dark",
+      sourceNotePath: sourceFile?.path || "",
+      dateISO: new Date().toISOString().slice(0, 10),
+    });
+
+    const safeTitle = String(title || "Taxonomy Digest")
+      .replace(/[\\/:*?"<>|#^[\]]+/g, "-")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 96) || "Taxonomy Digest";
+    const folder = "Visual Summaries";
+    if (!this.app.vault.getAbstractFileByPath(folder)) {
+      try {
+        await this.app.vault.createFolder(folder);
+      } catch (_) {}
+    }
+    const targetPath = `${folder}/VS — ${safeTitle}.excalidraw.md`;
+    const existing = this.app.vault.getAbstractFileByPath(targetPath);
+    let outFile;
+    if (existing && typeof this.app.vault.modify === "function") {
+      await this.app.vault.modify(existing, rendered.markdown);
+      outFile = existing;
+    } else {
+      outFile = await this.app.vault.create(targetPath, rendered.markdown);
+    }
+
+    try {
+      const leaf = this.app.workspace.getLeaf?.("split") || this.app.workspace.getLeaf?.("tab");
+      if (leaf && typeof leaf.openFile === "function") {
+        await leaf.openFile(outFile);
+      } else if (typeof this.app.workspace.openLinkText === "function") {
+        await this.app.workspace.openLinkText(outFile.path, "", true);
+      }
+    } catch (_) {}
+
+    new Notice(`Saved Excalidraw Visual Book: ${outFile.path}`, 4500);
+    return outFile;
   }
 
   insertPaletteLegend(editor) {
@@ -1856,17 +2349,25 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice("Open a note in edit mode first to insert the taxonomy legend.");
       return;
     }
+    const visibleSlots = this.getVisibleSlots();
+    const showSoft = this.isSoftSlotVisible();
+    if (!visibleSlots.length && !showSoft) {
+      new Notice("No taxonomy palette colors are currently enabled.");
+      return;
+    }
     const rows = [
       "| Shortcut | Swatch | Category | Semantic Meaning |",
       "|---|---|---|---|",
     ];
-    for (const s of this.settings.slots) {
+    for (const s of visibleSlots) {
       const hex = validHex(s.hex, "#FFD400");
       rows.push(`| \`Alt+${s.num}\` | <span style="color: ${hex}">${s.emoji} **${s.name}**</span> | \`${hex}\` | ${s.label || ""} |`);
     }
-    const soft = this.settings.softSlot;
-    const softHex = validHex(soft.hex, "#B0B4BC");
-    rows.push(`| \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji} **${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
+    if (showSoft) {
+      const soft = this.settings.softSlot;
+      const softHex = validHex(soft.hex, "#B0B4BC");
+      rows.push(`| \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji} **${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
+    }
     ed.replaceSelection(rows.join("\n") + "\n");
     new Notice("Inserted Taxonomy Palette legend table.");
   }
@@ -2035,62 +2536,72 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
         menu.addSeparator();
 
+        const visibleSlots = this.getVisibleSlots();
+        const showSoft = this.isSoftSlotVisible();
+
         // 1. Text Color submenu
-        menu.addItem((item) => {
-          item
-            .setTitle("🎨 Taxonomy Text Color")
-            .onClick(() => this.applyTextColor(editor, this.settings.slots[0].hex));
-          if (typeof item.setSubmenu === "function") {
-            const sub = item.setSubmenu();
-            for (const s of this.settings.slots) {
-              sub.addItem((si) =>
-                si
-                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""} (Alt+${s.num})`)
-                  .onClick(() => this.applyTextColor(editor, s.hex))
-              );
+        if (visibleSlots.length || showSoft) {
+          menu.addItem((item) => {
+            const firstHex = visibleSlots[0] ? visibleSlots[0].hex : this.settings.softSlot.hex;
+            item
+              .setTitle("🎨 Taxonomy Text Color")
+              .onClick(() => this.applyTextColor(editor, firstHex));
+            if (typeof item.setSubmenu === "function") {
+              const sub = item.setSubmenu();
+              for (const s of visibleSlots) {
+                sub.addItem((si) =>
+                  si
+                    .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""} (Alt+${s.num})`)
+                    .onClick(() => this.applyTextColor(editor, s.hex))
+                );
+              }
+              if (showSoft) {
+                if (visibleSlots.length) sub.addSeparator();
+                sub.addItem((si) =>
+                  si
+                    .setTitle(`🩶 ${this.settings.softSlot.name} (Alt+Shift+8)`)
+                    .onClick(() => this.applyTextColor(editor, this.settings.softSlot.hex))
+                );
+              }
             }
-            sub.addSeparator();
-            sub.addItem((si) =>
-              si
-                .setTitle(`🩶 ${this.settings.softSlot.name} (Alt+Shift+8)`)
-                .onClick(() => this.applyTextColor(editor, this.settings.softSlot.hex))
-            );
-          }
-        });
+          });
+        }
 
         // 2. Background Highlight submenu
-        menu.addItem((item) => {
-          item
-            .setTitle("🖍️ Taxonomy Highlight")
-            .onClick(() => this.applyHighlight(editor, this.settings.slots[0]));
-          if (typeof item.setSubmenu === "function") {
-            const sub = item.setSubmenu();
-            for (const s of this.settings.slots) {
-              sub.addItem((si) =>
-                si
-                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
-                  .onClick(() => this.applyHighlight(editor, s))
-              );
+        if (visibleSlots.length) {
+          menu.addItem((item) => {
+            item
+              .setTitle("🖍️ Taxonomy Highlight")
+              .onClick(() => this.applyHighlight(editor, visibleSlots[0]));
+            if (typeof item.setSubmenu === "function") {
+              const sub = item.setSubmenu();
+              for (const s of visibleSlots) {
+                sub.addItem((si) =>
+                  si
+                    .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
+                    .onClick(() => this.applyHighlight(editor, s))
+                );
+              }
             }
-          }
-        });
+          });
 
-        // 3. Colored Underline submenu
-        menu.addItem((item) => {
-          item
-            .setTitle("🖊️ Taxonomy Colored Underline")
-            .onClick(() => this.applyColoredUnderline(editor, this.settings.slots[2].hex));
-          if (typeof item.setSubmenu === "function") {
-            const sub = item.setSubmenu();
-            for (const s of this.settings.slots) {
-              sub.addItem((si) =>
-                si
-                  .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
-                  .onClick(() => this.applyColoredUnderline(editor, s.hex))
-              );
+          // 3. Colored Underline submenu
+          menu.addItem((item) => {
+            item
+              .setTitle("🖊️ Taxonomy Colored Underline")
+              .onClick(() => this.applyColoredUnderline(editor, (visibleSlots[2] || visibleSlots[0]).hex));
+            if (typeof item.setSubmenu === "function") {
+              const sub = item.setSubmenu();
+              for (const s of visibleSlots) {
+                sub.addItem((si) =>
+                  si
+                    .setTitle(`${s.emoji} ${s.name}${s.label ? ` — ${s.label}` : ""}`)
+                    .onClick(() => this.applyColoredUnderline(editor, s.hex))
+                );
+              }
             }
-          }
-        });
+          });
+        }
 
         if (this.settings.showHeadwordButton) {
           menu.addItem((item) =>
@@ -2301,42 +2812,48 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const renderContents = () => {
       closeFmt();
       bar.textContent = "";
-      const mode =
-        this.settings.floatingBarMode === "highlight"
-          ? "highlight"
-          : this.settings.floatingBarMode === "underline"
-          ? "underline"
-          : "text";
+      const layout = computeFloatingBarLayout(this.settings);
+      if (layout.isEmpty) {
+        return false;
+      }
+      const mode = layout.effectiveMode;
+      if (mode && this.settings.floatingBarMode !== mode) {
+        this.settings.floatingBarMode = mode;
+      }
       const showDigits = !!this.settings.showDigits;
 
-      // 3-mode segmented switcher
-      const modes = document.createElement("span");
-      modes.className = "tnt-modes";
-      for (const ms of [
-        { id: "text", label: "A", title: "Mode: Text Color" },
-        { id: "highlight", label: "🖍", title: "Mode: Background Highlight" },
-        { id: "underline", label: "U", title: "Mode: Colored Underline", u: true },
-      ]) {
-        const mb = document.createElement("button");
-        mb.type = "button";
-        mb.className = "tnt-mode-btn" + (mode === ms.id ? " is-active" : "");
-        mb.textContent = ms.label;
-        if (ms.u) mb.style.textDecoration = "underline";
-        mb.title = ms.title;
-        mb.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.settings.floatingBarMode = ms.id;
-          this.saveSettings().catch(() => {});
-          renderContents();
-          reposition();
-        });
-        modes.appendChild(mb);
+      // Segmented mode switcher (hidden automatically when only 1 or 0 modes are enabled)
+      if (layout.showModeSwitcher) {
+        const modes = document.createElement("span");
+        modes.className = "tnt-modes";
+        const allModeSpecs = [
+          { id: "text", label: "A", title: "Mode: Text Color" },
+          { id: "highlight", label: "🖍", title: "Mode: Background Highlight" },
+          { id: "underline", label: "U", title: "Mode: Colored Underline", u: true },
+        ];
+        for (const ms of allModeSpecs) {
+          if (!layout.enabledModes.includes(ms.id)) continue;
+          const mb = document.createElement("button");
+          mb.type = "button";
+          mb.className = "tnt-mode-btn" + (mode === ms.id ? " is-active" : "");
+          mb.textContent = ms.label;
+          if (ms.u) mb.style.textDecoration = "underline";
+          mb.title = ms.title;
+          mb.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.settings.floatingBarMode = ms.id;
+            this.saveSettings().catch(() => {});
+            renderContents();
+            reposition();
+          });
+          modes.appendChild(mb);
+        }
+        bar.appendChild(modes);
       }
-      bar.appendChild(modes);
 
-      // 9 semantic color swatches
-      for (const slot of this.settings.slots) {
+      // Visible semantic color swatches (truncated to user-checked colors only!)
+      for (const slot of layout.visibleSlots) {
         const hex = validHex(slot.hex, "#FFD400");
         const dot = document.createElement("button");
         dot.type = "button";
@@ -2379,11 +2896,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(dot);
       }
 
-      // Soft gray dot in Text mode
-      if (mode === "text") {
-        const sepSoft = document.createElement("span");
-        sepSoft.className = "tnt-sep";
-        bar.appendChild(sepSoft);
+      // Soft gray dot in Text mode (only if enabled; separator only if numeric swatches preceded it)
+      if (layout.showSoftSwatch) {
+        if (layout.showSoftSep) {
+          const sepSoft = document.createElement("span");
+          sepSoft.className = "tnt-sep";
+          bar.appendChild(sepSoft);
+        }
         const soft = this.settings.softSlot;
         const softHex = validHex(soft.hex, "#B0B4BC");
         const softDot = document.createElement("button");
@@ -2400,11 +2919,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(softDot);
       }
 
-      const sep = document.createElement("span");
-      sep.className = "tnt-sep";
-      bar.appendChild(sep);
+      // Optional tools separator (ONLY when at least 1 tool is enabled AND preceded by modes/swatches!)
+      if (layout.showToolsSep) {
+        const sep = document.createElement("span");
+        sep.className = "tnt-sep";
+        bar.appendChild(sep);
+      }
 
-      if (this.settings.showFormatMenu) {
+      if (layout.tools.includes("format")) {
         const aaBtn = document.createElement("button");
         aaBtn.type = "button";
         aaBtn.className = "tnt-action tnt-aa-btn";
@@ -2418,7 +2940,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(aaBtn);
       }
 
-      if (this.settings.showHeadwordButton) {
+      if (layout.tools.includes("headword")) {
         const hwBtn = document.createElement("button");
         hwBtn.type = "button";
         hwBtn.className = "tnt-action";
@@ -2433,20 +2955,22 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(hwBtn);
       }
 
-      const clrBtn = document.createElement("button");
-      clrBtn.type = "button";
-      clrBtn.className = "tnt-action";
-      clrBtn.textContent = "🧹";
-      clrBtn.title = "Clear Inline Color, Highlight & Colored Underline (Alt+0)";
-      clrBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.clearFormattingColors(ed);
-        this.hideFloatingBar();
-      });
-      bar.appendChild(clrBtn);
+      if (layout.tools.includes("clear")) {
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "tnt-action";
+        clrBtn.textContent = "🧹";
+        clrBtn.title = "Clear Inline Color, Highlight & Colored Underline (Alt+0)";
+        clrBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.clearFormattingColors(ed);
+          this.hideFloatingBar();
+        });
+        bar.appendChild(clrBtn);
+      }
 
-      if (this.settings.showPronounce) {
+      if (layout.tools.includes("pronounce")) {
         const pronBtn = document.createElement("button");
         pronBtn.type = "button";
         pronBtn.className = "tnt-action";
@@ -2460,9 +2984,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         });
         bar.appendChild(pronBtn);
       }
+      return true;
     };
 
-    renderContents();
+    if (!renderContents()) return;
     document.body.appendChild(bar);
     reposition();
     this._barEl = bar;
@@ -2735,4 +3260,7 @@ module.exports._helpers = {
   extractZotLitAnnotationsToItems,
   parseZotLitIndexedKey,
   buildDynamicCalloutCSS,
+  computeFloatingBarLayout,
+  convertDigestItemsToVisualBookGroups,
+  buildStandaloneExcalidrawBento,
 };

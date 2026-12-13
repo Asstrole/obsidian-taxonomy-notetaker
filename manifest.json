@@ -1,9 +1,9 @@
 {
   "id": "taxonomy-notetaker",
   "name": "Taxonomy Note-Taker",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "minAppVersion": "1.5.0",
-  "description": "Keyboard-first semantic text colors, highlights & colored underlines (Alt+1..9, Alt+R repeat), 3-mode floating palette, Aa format menu, audio pronunciation, and colored visual summary boxes for notes, ZotLit & ZotFlow PDFs.",
+  "description": "Keyboard-first semantic text colors, highlights & underlines (Alt+1..9), customizable truncated floating palette, Aa format menu, audio pronunciation, colored visual summary boxes, and 1-click Visual Book export.",
   "author": "Asstrole",
   "authorUrl": "https://github.com/Asstrole",
   "isDesktopOnly": false

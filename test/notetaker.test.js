@@ -130,4 +130,143 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       delete globalThis.window;
     }
   });
+
+  it("supports per-color truncation, single-mode auto-selection, zero trailing/double separators, JSON enabled round-trip, and Digest Visual Book handoff + fallback", async () => {
+    const origLoad = Module._load;
+    const stub = createStubObsidian();
+    Module._load = function (req) {
+      if (req === "obsidian") return stub;
+      return origLoad.apply(this, arguments);
+    };
+
+    const listeners = {};
+    globalThis.window = {};
+    globalThis.document = {
+      body: { classList: { contains: () => false } },
+      getElementById: () => null,
+      createElement: () => ({ id: "", textContent: "", remove() {} }),
+      head: { appendChild() {} },
+    };
+
+    try {
+      const PluginClass = require("../main.js");
+      const h = PluginClass._helpers;
+
+      const createdFiles = new Map();
+      let triageHandoffArg = null;
+      const mockApp = {
+        workspace: {
+          on: (ev, cb) => { listeners[ev] = cb; return { ev }; },
+          getMostRecentLeaf: () => null,
+          getLeaf: () => ({ openFile: async () => {} }),
+        },
+        vault: {
+          getAbstractFileByPath: (p) => createdFiles.get(p) || null,
+          createFolder: async () => {},
+          create: async (p, content) => {
+            const f = { path: p, content };
+            createdFiles.set(p, f);
+            return f;
+          },
+          modify: async (f, content) => { f.content = content; },
+        },
+        plugins: { plugins: {} },
+      };
+
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-notetaker", version: "1.4.0" });
+      await plugin.onload();
+
+      // 1. Truncate to 3 colors (slots 1, 4, 5 only) + disable soft gray
+      for (const s of plugin.settings.slots) {
+        s.enabled = ["1", "4", "5"].includes(s.num);
+      }
+      plugin.settings.softSlot.enabled = false;
+
+      // Single active mode (highlight only) + all tools hidden
+      plugin.settings.floatingBarMode = "text";
+      plugin.settings.showModeText = false;
+      plugin.settings.showModeHighlight = true;
+      plugin.settings.showModeUnderline = false;
+      plugin.settings.showFormatMenu = false;
+      plugin.settings.showHeadwordButton = false;
+      plugin.settings.showClearButton = false;
+      plugin.settings.showPronounce = false;
+
+      const lay1 = h.computeFloatingBarLayout(plugin.settings);
+      assert.equal(lay1.effectiveMode, "highlight", "sole enabled mode must be auto-selected");
+      assert.equal(lay1.showModeSwitcher, false, "segmented mode switcher must hide when <= 1 mode enabled");
+      assert.deepEqual(lay1.visibleSlots.map((s) => s.num), ["1", "4", "5"]);
+      assert.equal(lay1.showSoftSwatch, false);
+      assert.equal(lay1.showSoftSep, false);
+      assert.equal(lay1.tools.length, 0);
+      assert.equal(lay1.showToolsSep, false, "no trailing separator when all tools disabled");
+      assert.equal(lay1.isEmpty, false);
+
+      // Tools-only (0 modes, only Pronounce enabled) -> zero leading separator!
+      plugin.settings.showModeHighlight = false;
+      plugin.settings.showPronounce = true;
+      const layToolsOnly = h.computeFloatingBarLayout(plugin.settings);
+      assert.equal(layToolsOnly.effectiveMode, null);
+      assert.equal(layToolsOnly.visibleSlots.length, 0);
+      assert.equal(layToolsOnly.showToolsSep, false, "no leading separator when only tools are enabled");
+      assert.deepEqual(layToolsOnly.tools, ["pronounce"]);
+
+      // Legend table & right-click submenu respect enabled slots, while Digest still recognizes disabled slot 7!
+      let insertedLegend = "";
+      plugin.insertPaletteLegend({ replaceSelection: (s) => { insertedLegend = s; } });
+      assert.ok(insertedLegend.includes("Alt+1") && insertedLegend.includes("Alt+4") && insertedLegend.includes("Alt+5"));
+      assert.ok(!insertedLegend.includes("Alt+7") && !insertedLegend.includes("Alt+Shift+8"));
+
+      const digestItems = h.extractCodedPassages(
+        '<mark class="hl-magenta">Future research gap on disabled slot 7.</mark>',
+        plugin.settings.slots,
+        plugin.settings.softSlot
+      );
+      assert.equal(digestItems.length, 1);
+      assert.equal(digestItems[0].slotNum, "7");
+
+      // Palette JSON enabled round-trip & v1 backwards compatibility
+      const exported = plugin.exportPaletteJSON();
+      assert.equal(exported.slots["1"].enabled, true);
+      assert.equal(exported.slots["2"].enabled, false);
+      assert.equal(exported.slots.soft.enabled, false);
+
+      // Legacy v1 JSON lacking `enabled` must not break or flip enabled flags erroneously
+      await plugin.applyImportedPalette({ version: 1, slots: { "1": { hex: "#112233", name: "Custom One", label: "M1" } } });
+      assert.equal(plugin.settings.slots[0].hex, "#112233");
+      assert.equal(plugin.settings.slots[0].enabled, true);
+      await plugin.applyImportedPalette({ version: 1, slots: { "2": { hex: "#F19837", name: "Orange", label: "M2", enabled: true } } });
+      assert.equal(plugin.settings.slots[1].enabled, true);
+
+      // Digest Visual Book Export: fallback standalone Bento when triage plugin absent
+      const sampleItems = [
+        { slotId: "yellow", slotNum: "1", slotEmoji: "🟡", slotName: "Custom One", slotLabel: "M1", hex: "#112233", text: "Pass one.", comment: "Note 1", pageLabel: "4", linkUrl: "zotero://open-pdf/library/items/ATT1?page=4" },
+        { slotId: "green", slotNum: "4", slotEmoji: "🟢", slotName: "Green", slotLabel: "Findings", hex: "#5FB236", text: "Pass two.", comment: "", pageLabel: "9", linkUrl: "zotero://open-pdf/library/items/ATT1?page=9" },
+      ];
+      const fallbackFile = await plugin.exportDigestAsVisualBook({ title: "Fallback Study", items: sampleItems });
+      assert.ok(fallbackFile && fallbackFile.path.endsWith(".excalidraw.md"));
+      assert.ok(fallbackFile.content.includes("excalidraw-plugin: parsed"));
+      assert.ok(fallbackFile.content.includes("Custom One"));
+      assert.ok(fallbackFile.content.includes("#112233") || fallbackFile.content.includes("Pass one."));
+
+      // Digest Visual Book Export: Layer 1 handoff when taxonomy-pdf-triage >= 1.2.1 is installed
+      mockApp.plugins.plugins["taxonomy-pdf-triage"] = {
+        async generateVisualBookFromDigest(arg) {
+          triageHandoffArg = arg;
+          return { handedOff: true };
+        },
+      };
+      const handoffRes = await plugin.exportDigestAsVisualBook({ title: "Handoff Study", items: sampleItems, citekey: "doe2026" });
+      assert.deepEqual(handoffRes, { handedOff: true });
+      assert.equal(triageHandoffArg.title, "Handoff Study");
+      assert.equal(triageHandoffArg.citekey, "doe2026");
+      assert.equal(triageHandoffArg.groups.length, 2);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      delete globalThis.document;
+      delete globalThis.window;
+    }
+  });
 });

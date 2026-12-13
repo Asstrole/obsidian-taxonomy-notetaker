@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-13
+
+- **Per-Color Include/Exclude Checkmarks (`Show` Column for `1..9` + Soft Gray):** Uncheck any color in Settings → *Semantic color palette* to omit it from the floating selection bar, editor right-click submenus (`🎨 Text Color`, `🖍️ Highlight`, `🖊️ Underline`), and *Insert Semantic Palette Legend Table* — ideal for focused 3–4 color workflows. Existing colored passages in notes remain fully recognized in **Taxonomy Digest**, and Palette JSON export/import preserves `enabled` flags (100% backwards-compatible with v1 JSON).
+- **Per-Option Floating Palette Checkmarks (`[A]`, `[🖍]`, `[U̲]`, `Aa`, `🔤`, `🧹`, `🔊`):** Individually show or hide every floating bar mode and tool button. When only 1 mode is checked, the floating bar automatically switches to that sole active mode and hides the segmented mode switcher pill. Redundant separators (`tnt-sep`) are automatically omitted so there are never trailing or double divider lines.
+- **1-Click `🎨 Export as Visual Book` in `TaxonomyDigestModal`:** Hands off filtered Digest passages directly to `Taxonomy PDF Triage` (`1.2.1+`, supporting Excalidraw + Shareable PDF + Bento/Radial/Flow + Zotero linking), or falls back to a built-in zero-dependency Excalidraw Bento `.excalidraw.md` generator using live custom slot colors when `Taxonomy PDF Triage` is not installed.
+
 ## 1.3.0 — 2026-12-13
 
 - **ZotLit Library & Annotation View Integration (Zero Hard Dependency):** Registered passive `zotlit:item-menu` (`📊 Taxonomy Digest: Extract PDF Annotations`) and `zotlit:annotation-menu` (`📊 Taxonomy Digest: Extract Selected Annotations`) handlers. ZotLit users can build colored `[!tnt-1..9]` visual summary boxes directly from ZotLit's live annotations (with clickable `zotero://open-pdf/...` page & annotation links) even without ZotFlow installed.
