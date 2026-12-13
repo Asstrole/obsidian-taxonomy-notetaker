@@ -97,18 +97,205 @@ function hexLuminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function stripColorMarkup(s) {
+function parseAnyColorToHex(raw) {
+  const s = String(raw || "").trim();
+  const h8 = /^#([0-9a-f]{6})[0-9a-f]{2}$/i.exec(s);
+  if (h8) return ("#" + h8[1]).toUpperCase();
+  const h6 = /^#([0-9a-f]{6})$/i.exec(s);
+  if (h6) return ("#" + h6[1]).toUpperCase();
+  const h3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s);
+  if (h3) return ("#" + h3[1] + h3[1] + h3[2] + h3[2] + h3[3] + h3[3]).toUpperCase();
+  const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(s);
+  if (rgb) {
+    const toH = (n) => Math.max(0, Math.min(255, parseInt(n, 10))).toString(16).padStart(2, "0");
+    return ("#" + toH(rgb[1]) + toH(rgb[2]) + toH(rgb[3])).toUpperCase();
+  }
+  return "";
+}
+
+function colorDistance(hexA, hexB) {
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  const dr = r1 - r2;
+  const dg = g1 - g2;
+  const db = b1 - b2;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function stripTextColorOnly(s) {
   let prev = "";
   let cur = String(s || "");
   while (cur !== prev) {
     prev = cur;
     cur = cur
-      .replace(/<span\s+[^>]*style=["'][^"']*(?:background-)?color:\s*[^"']+["'][^>]*>([\s\S]*?)<\/span>/gi, "$1")
-      .replace(/<font\s+color=["'][^"']+["']\s*>([\s\S]*?)<\/font>/gi, "$1")
-      .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1")
-      .replace(/<u\s+style=["'][^"']*text-decoration-color:\s*[^"']+["']\s*>([\s\S]*?)<\/u>/gi, "$1");
+      .replace(/<span\s+style=["']\s*color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/span>/gi, "$1")
+      .replace(/<font\s+color=["'][^"']+["']\s*>([\s\S]*?)<\/font>/gi, "$1");
   }
   return cur;
+}
+
+function stripHighlightOnly(s) {
+  let prev = "";
+  let cur = String(s || "");
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur
+      .replace(/<span\s+style=["']\s*background-color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/span>/gi, "$1")
+      .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1");
+  }
+  return cur;
+}
+
+function stripUnderlineColorOnly(s) {
+  let prev = "";
+  let cur = String(s || "");
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur.replace(/<u\s+style=["']\s*text-decoration-color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/u>/gi, "$1");
+  }
+  return cur;
+}
+
+function stripColorMarkup(s) {
+  let prev = "";
+  let cur = String(s || "");
+  while (cur !== prev) {
+    prev = cur;
+    cur = stripUnderlineColorOnly(stripHighlightOnly(stripTextColorOnly(cur)));
+    cur = cur.replace(/<span\s+[^>]*style=["'][^"']*(?:background-)?color:\s*[^"']+["'][^>]*>([\s\S]*?)<\/span>/gi, "$1");
+  }
+  return cur;
+}
+
+function stripHtmlTags(s) {
+  return String(s || "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchColorToSlot(hex, markClass, slots, softSlot) {
+  const all = [...(slots || DEFAULT_SLOTS)];
+  if (softSlot) all.push(softSlot);
+  if (markClass) {
+    const byMark = all.find((sl) => sl.mark === markClass);
+    if (byMark) return byMark;
+  }
+  const norm = parseAnyColorToHex(hex);
+  if (!norm) return null;
+  const exact = all.find((sl) => validHex(sl.hex, "") === norm);
+  if (exact) return exact;
+  let best = null;
+  let bestDist = 72;
+  for (const sl of all) {
+    const d = colorDistance(norm, validHex(sl.hex, "#888888"));
+    if (d < bestDist) {
+      bestDist = d;
+      best = sl;
+    }
+  }
+  return best;
+}
+
+function extractCodedPassages(markdownText, slots, softSlot) {
+  const lines = String(markdownText || "").split(/\r?\n/);
+  const items = [];
+  const patterns = [
+    { kind: "text", re: /<span\s+[^>]*style=["'](?:[^"']*;)?\s*color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi },
+    { kind: "text", re: /<font\s+color=["']([^"']+)["']\s*>([\s\S]*?)<\/font>/gi },
+    { kind: "highlight", re: /<span\s+[^>]*style=["'](?:[^"']*;)?\s*background-color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi },
+    { kind: "highlight", re: /<mark\s+[^>]*class=["']([^"']+)["'][^>]*>([\s\S]*?)<\/mark>/gi, isMark: true },
+    { kind: "underline", re: /<u\s+[^>]*style=["'](?:[^"']*;)?\s*text-decoration-color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/u>/gi },
+  ];
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (!line || (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u ") && !line.includes("<font"))) {
+      continue;
+    }
+    const lineSeen = new Set();
+    const lineItems = [];
+    for (const pat of patterns) {
+      pat.re.lastIndex = 0;
+      let m;
+      while ((m = pat.re.exec(line)) !== null) {
+        const rawAttr = m[1] || "";
+        const text = stripHtmlTags(m[2] || "");
+        if (!text) continue;
+        let markClass = "";
+        let hex = "";
+        if (pat.isMark) {
+          markClass = rawAttr.split(/\s+/).find((c) => c.startsWith("hl-")) || "";
+          if (!markClass) continue;
+        } else {
+          hex = parseAnyColorToHex(rawAttr);
+          if (!hex) continue;
+        }
+        const slot = matchColorToSlot(hex, markClass, slots, softSlot);
+        const slotId = slot ? slot.id : `other:${hex}`;
+        const dedupKey = `${slotId}|${pat.kind}|${text}`;
+        if (lineSeen.has(dedupKey)) continue;
+        lineSeen.add(dedupKey);
+        lineItems.push({
+          line: lineIdx,
+          col: m.index,
+          kind: pat.kind,
+          text,
+          hex: slot ? validHex(slot.hex, hex || "#888888") : hex,
+          slotId,
+          slotEmoji: slot ? slot.emoji : "🎨",
+          slotName: slot ? slot.name : hex,
+          slotLabel: slot ? slot.label : "Custom Color",
+        });
+      }
+    }
+    lineItems.sort((a, b) => a.col - b.col);
+    for (const it of lineItems) items.push(it);
+  }
+  return items;
+}
+
+function formatDigestMarkdown(items, asCallout = false) {
+  const groups = new Map();
+  for (const it of items) {
+    if (!groups.has(it.slotId)) {
+      groups.set(it.slotId, {
+        emoji: it.slotEmoji,
+        name: it.slotName,
+        label: it.slotLabel,
+        items: [],
+      });
+    }
+    groups.get(it.slotId).items.push(it);
+  }
+  const out = [];
+  if (asCallout) {
+    out.push(`> [!abstract]- Taxonomy Digest (${items.length} coded passage${items.length === 1 ? "" : "s"})`);
+  }
+  for (const g of groups.values()) {
+    const head = `${g.emoji} **${g.name}**${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
+    if (asCallout) {
+      out.push(`> ${head}`);
+      for (const it of g.items) {
+        const tag = it.kind === "highlight" ? " *(highlight)*" : it.kind === "underline" ? " *(underline)*" : "";
+        out.push(`> - ${it.text}${tag}`);
+      }
+      out.push(">");
+    } else {
+      out.push(`### ${head}`);
+      for (const it of g.items) {
+        const tag = it.kind === "highlight" ? " *(highlight)*" : it.kind === "underline" ? " *(underline)*" : "";
+        out.push(`- ${it.text}${tag} *(L${it.line + 1})*`);
+      }
+      out.push("");
+    }
+  }
+  return out.join("\n").trimEnd();
 }
 
 function cleanPronounceText(raw) {
@@ -119,6 +306,163 @@ function cleanPronounceText(raw) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);
+}
+
+class TaxonomyDigestModal extends Modal {
+  constructor(app, plugin, noteTitle, items, editor) {
+    super(app);
+    this.plugin = plugin;
+    this.noteTitle = noteTitle || "Current Note";
+    this.allItems = items || [];
+    this.editor = editor || null;
+    this.activeSlotId = "all";
+    this.query = "";
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tnt-digest-modal");
+    contentEl.createEl("h3", { text: `Taxonomy Digest — ${this.noteTitle}` });
+
+    if (!this.allItems.length) {
+      contentEl.createEl("p", {
+        cls: "tnt-modal-desc",
+        text: "No semantic color, highlight, or colored underline passages were found in this note yet.",
+      });
+      const row = contentEl.createDiv({ cls: "tnt-modal-actions" });
+      row.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
+      return;
+    }
+
+    const searchInp = contentEl.createEl("input", {
+      type: "search",
+      cls: "tnt-digest-search",
+      placeholder: "Filter coded passages by keyword…",
+    });
+
+    const pillWrap = contentEl.createDiv({ cls: "tnt-digest-pills" });
+    const listWrap = contentEl.createDiv({ cls: "tnt-digest-list" });
+    const footer = contentEl.createDiv({ cls: "tnt-modal-actions" });
+
+    // Count buckets preserving slot order
+    const counts = new Map();
+    for (const it of this.allItems) {
+      if (!counts.has(it.slotId)) {
+        counts.set(it.slotId, {
+          slotId: it.slotId,
+          emoji: it.slotEmoji,
+          name: it.slotName,
+          label: it.slotLabel,
+          hex: it.hex,
+          count: 0,
+        });
+      }
+      counts.get(it.slotId).count++;
+    }
+
+    const getFiltered = () => {
+      const q = this.query.trim().toLowerCase();
+      return this.allItems.filter((it) => {
+        if (this.activeSlotId !== "all" && it.slotId !== this.activeSlotId) return false;
+        if (q && !it.text.toLowerCase().includes(q) && !it.slotName.toLowerCase().includes(q) && !it.slotLabel.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      });
+    };
+
+    const renderPills = () => {
+      pillWrap.empty();
+      const mkPill = (id, label, title, hex) => {
+        const b = pillWrap.createEl("button", {
+          type: "button",
+          cls: "tnt-digest-pill" + (this.activeSlotId === id ? " is-active" : ""),
+          text: label,
+        });
+        if (title) b.title = title;
+        if (hex) b.style.borderLeftColor = hex;
+        b.addEventListener("click", () => {
+          this.activeSlotId = id;
+          renderPills();
+          renderList();
+        });
+      };
+      mkPill("all", `All (${this.allItems.length})`, "Show all coded passages", "");
+      for (const b of counts.values()) {
+        mkPill(b.slotId, `${b.emoji} ${b.name} (${b.count})`, b.label || b.name, b.hex);
+      }
+    };
+
+    const renderList = () => {
+      listWrap.empty();
+      const filtered = getFiltered();
+      if (!filtered.length) {
+        listWrap.createDiv({ cls: "tnt-modal-desc", text: "No passages match this filter." });
+        return;
+      }
+      for (const it of filtered) {
+        const row = listWrap.createDiv({ cls: "tnt-digest-item" });
+        row.style.borderLeftColor = it.hex;
+        const meta = row.createDiv({ cls: "tnt-digest-meta" });
+        meta.createSpan({ cls: "tnt-digest-cat", text: `${it.slotEmoji} ${it.slotName}` });
+        const modeLbl = it.kind === "highlight" ? "Highlight" : it.kind === "underline" ? "Underline" : "Text";
+        meta.createSpan({ cls: "tnt-digest-badge", text: `${modeLbl} · L${it.line + 1}` });
+        row.createDiv({ cls: "tnt-digest-text", text: it.text });
+        row.addEventListener("click", () => {
+          if (this.editor && typeof this.editor.setCursor === "function") {
+            try {
+              this.editor.setCursor({ line: it.line, ch: 0 });
+              if (typeof this.editor.scrollIntoView === "function") {
+                this.editor.scrollIntoView({ from: { line: it.line, ch: 0 }, to: { line: it.line, ch: 0 } }, true);
+              }
+              if (typeof this.editor.focus === "function") this.editor.focus();
+            } catch (_) {}
+          }
+          this.close();
+        });
+      }
+    };
+
+    searchInp.addEventListener("input", () => {
+      this.query = searchInp.value;
+      renderList();
+    });
+
+    const copyBtn = footer.createEl("button", { text: "Copy Grouped Markdown", cls: "mod-cta" });
+    copyBtn.addEventListener("click", async () => {
+      const filtered = getFiltered();
+      if (!filtered.length) return;
+      const md = formatDigestMarkdown(filtered, false);
+      try {
+        await navigator.clipboard.writeText(md);
+        new Notice(`Copied ${filtered.length} coded passage(s) as grouped Markdown.`);
+      } catch (e) {
+        new Notice(`Clipboard error: ${e.message || e}`);
+      }
+    });
+
+    if (this.editor && typeof this.editor.replaceSelection === "function") {
+      const insertBtn = footer.createEl("button", { text: "Insert Callout at Cursor" });
+      insertBtn.addEventListener("click", () => {
+        const filtered = getFiltered();
+        if (!filtered.length) return;
+        const md = formatDigestMarkdown(filtered, true) + "\n\n";
+        this.editor.replaceSelection(md);
+        new Notice(`Inserted Taxonomy Digest callout (${filtered.length} passages).`);
+        this.close();
+      });
+    }
+
+    footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
+
+    renderPills();
+    renderList();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
 }
 
 class PaletteImportModal extends Modal {
@@ -618,7 +962,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     return target?.view?.getViewType?.() === ZF_NOTE_VIEW;
   }
 
-  // ── Markup operations ──────────────────────────────────────────────────────
+  // ── Markup operations (3-layer composable: Text Color · Highlight · Underline) ──
   applyTextColor(editor, hex) {
     const ed = editor || this.getActiveEditorAnyView();
     const sel = ed?.getSelection?.() || "";
@@ -626,8 +970,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice("Select text first to apply taxonomy text color.");
       return;
     }
-    const clean = stripColorMarkup(sel);
-    ed.replaceSelection(`<span style="color: ${validHex(hex, "#FFD400")}">${clean}</span>`);
+    const norm = validHex(hex, "#FFD400");
+    this._lastAction = { mode: "text", hex: norm };
+    const clean = stripTextColorOnly(sel);
+    ed.replaceSelection(`<span style="color: ${norm}">${clean}</span>`);
   }
 
   applyHighlight(editor, slot, leaf) {
@@ -637,7 +983,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice("Select text first to apply taxonomy highlight.");
       return;
     }
-    const clean = stripColorMarkup(sel);
+    this._lastAction = { mode: "highlight", slot: Object.assign({}, slot) };
+    const clean = stripHighlightOnly(sel);
     const fmt = this.settings.highlightFormat || "auto";
     const useSpan = fmt === "span" || (fmt === "auto" && this.isZotFlowLeaf(leaf));
     if (useSpan) {
@@ -658,8 +1005,79 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice("Select text first to apply colored underline.");
       return;
     }
-    const clean = stripColorMarkup(sel);
-    ed.replaceSelection(`<u style="text-decoration-color: ${validHex(hex, "#FF6666")}">${clean}</u>`);
+    const norm = validHex(hex, "#FF6666");
+    this._lastAction = { mode: "underline", hex: norm };
+    const clean = stripUnderlineColorOnly(sel);
+    ed.replaceSelection(`<u style="text-decoration-color: ${norm}">${clean}</u>`);
+  }
+
+  repeatLastStyle(editor, leaf) {
+    const last = this._lastAction;
+    if (!last) {
+      new Notice("Apply any taxonomy color, highlight, or underline first, then press Alt+R to repeat it.");
+      return;
+    }
+    if (last.mode === "highlight" && last.slot) {
+      this.applyHighlight(editor, last.slot, leaf);
+    } else if (last.mode === "underline") {
+      this.applyColoredUnderline(editor, last.hex);
+    } else {
+      this.applyTextColor(editor, last.hex);
+    }
+  }
+
+  clearHighlightOnly(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const sel = ed?.getSelection?.() || "";
+    if (ed && sel) ed.replaceSelection(stripHighlightOnly(sel));
+  }
+
+  cycleFloatingBarMode() {
+    const order = ["text", "highlight", "underline"];
+    const cur = order.indexOf(this.settings.floatingBarMode);
+    const next = order[(cur + 1) % order.length];
+    this.settings.floatingBarMode = next;
+    this.saveSettings().catch(() => {});
+    const label = next === "highlight" ? "🖍 Highlight" : next === "underline" ? "U Colored Underline" : "A Text Color";
+    new Notice(`Taxonomy palette mode: ${label}`, 1500);
+  }
+
+  openTaxonomyDigest(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const leafView = this.app.workspace.activeLeaf?.view;
+    let content = "";
+    let title = "Current Note";
+    if (ed && typeof ed.getValue === "function") {
+      content = ed.getValue();
+    } else if (leafView?.data && typeof leafView.data === "string") {
+      content = leafView.data;
+    }
+    if (leafView?.file?.basename) title = leafView.file.basename;
+    else if (leafView?.getDisplayText) title = leafView.getDisplayText();
+
+    const items = extractCodedPassages(content, this.settings.slots, this.settings.softSlot);
+    new TaxonomyDigestModal(this.app, this, title, items, ed).open();
+  }
+
+  insertPaletteLegend(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    if (!ed) {
+      new Notice("Open a note in edit mode first to insert the taxonomy legend.");
+      return;
+    }
+    const rows = [
+      "| Shortcut | Swatch | Category | Semantic Meaning |",
+      "|---|---|---|---|",
+    ];
+    for (const s of this.settings.slots) {
+      const hex = validHex(s.hex, "#FFD400");
+      rows.push(`| \`Alt+${s.num}\` | <span style="color: ${hex}">${s.emoji} **${s.name}**</span> | \`${hex}\` | ${s.label || ""} |`);
+    }
+    const soft = this.settings.softSlot;
+    const softHex = validHex(soft.hex, "#B0B4BC");
+    rows.push(`| \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji} **${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
+    ed.replaceSelection(rows.join("\n") + "\n");
+    new Notice("Inserted Taxonomy Palette legend table.");
   }
 
   applyHeadword(editor) {
@@ -764,6 +1182,39 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "taxonomy-clear-highlight",
+      name: "Taxonomy Highlight: Clear Background Highlight Only (Preserve Text Color)",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "0" }],
+      callback: () => this.clearHighlightOnly(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-repeat-last",
+      name: "Taxonomy: ↻ Repeat Last Applied Color, Highlight, or Underline",
+      hotkeys: [{ modifiers: ["Alt"], key: "r" }],
+      callback: () => this.repeatLastStyle(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-cycle-mode",
+      name: "Taxonomy: Cycle Floating Palette Mode (Text → Highlight → Underline)",
+      hotkeys: [{ modifiers: ["Alt"], key: "m" }],
+      callback: () => this.cycleFloatingBarMode(),
+    });
+
+    this.addCommand({
+      id: "taxonomy-extract-digest",
+      name: "Taxonomy: 📊 Extract & Filter Coded Passages in Current Note",
+      callback: () => this.openTaxonomyDigest(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-insert-legend",
+      name: "Taxonomy: Insert Semantic Palette Legend Table",
+      callback: () => this.insertPaletteLegend(null),
+    });
+
+    this.addCommand({
       id: "taxonomy-pronounce-selection",
       name: "🔊 Pronounce Selected Word / Phrase (Studio Audio)",
       callback: () => {
@@ -781,7 +1232,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this.app.workspace.on("editor-menu", (menu, editor) => {
         if (!this.settings.showContextMenu) return;
         const sel = editor?.getSelection?.() || "";
-        if (!sel) return;
+        if (!sel) {
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("📊 Taxonomy Digest: Extract / Filter Coded Passages")
+              .onClick(() => this.openTaxonomyDigest(editor))
+          );
+          return;
+        }
 
         menu.addSeparator();
 
@@ -1218,12 +1677,69 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._barEl = bar;
   }
 
+  showReadingPronouncePill(text, rect) {
+    this.hideFloatingBar();
+    if (!rect || !text) return;
+    const bar = document.createElement("div");
+    bar.className = "tnt-floating-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Pronounce selection");
+    bar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    const pronBtn = document.createElement("button");
+    pronBtn.type = "button";
+    pronBtn.className = "tnt-action tnt-read-pron";
+    const preview = text.length > 22 ? text.slice(0, 22) + "…" : text;
+    pronBtn.textContent = `🔊 ${preview}`;
+    pronBtn.title = `Pronounce "${text}" (Studio Audio)`;
+    pronBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.playWordPronunciation(text, pronBtn);
+    });
+    bar.appendChild(pronBtn);
+    document.body.appendChild(bar);
+    const bw = bar.offsetWidth || 120;
+    const bh = bar.offsetHeight || 30;
+    const left = Math.max(8, Math.min(window.innerWidth - bw - 8, rect.left + rect.width / 2 - bw / 2));
+    let top = rect.top - bh - 8;
+    if (top < 8) top = Math.min(window.innerHeight - bh - 8, rect.bottom + 8);
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+    this._barEl = bar;
+  }
+
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
       if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor");
-      if (!cmEl) return;
+      const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
+      if (!cmEl && !previewEl) return;
+
+      if (previewEl) {
+        if (!this.settings.showPronounce) return;
+        if (this._barTimer) window.clearTimeout(this._barTimer);
+        this._barTimer = window.setTimeout(() => {
+          this._barTimer = null;
+          const domSel = window.getSelection();
+          const raw = domSel && !domSel.isCollapsed ? domSel.toString() : "";
+          const clean = cleanPronounceText(raw);
+          const minChars = Math.max(2, parseInt(this.settings.floatingBarMinChars, 10) || 2);
+          if (clean.length >= minChars && clean.length <= 60 && domSel.rangeCount > 0) {
+            const r = domSel.getRangeAt(0).getBoundingClientRect();
+            if (r && (r.width > 0 || r.height > 0)) {
+              this.showReadingPronouncePill(clean, r);
+              return;
+            }
+          }
+          this.hideFloatingBar();
+        }, 40);
+        return;
+      }
+
       const noteLeaf = this.findNoteLeafForElement(cmEl);
       if (!noteLeaf) return;
 

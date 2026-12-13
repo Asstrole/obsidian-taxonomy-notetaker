@@ -1,9 +1,9 @@
 {
   "id": "taxonomy-notetaker",
   "name": "Taxonomy Note-Taker",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "minAppVersion": "1.5.0",
-  "description": "Keyboard-first semantic text colors, background highlights, and colored underlines (Alt+1..9) with a 3-mode floating palette, Aa formatting menu, audio pronunciation, and customizable colors.",
+  "description": "Keyboard-first semantic text colors, highlights, and colored underlines (Alt+1..9, Alt+R repeat) with a 3-mode floating palette, Aa format menu, audio pronunciation, and coded-passage digest extractor.",
   "author": "Asstrole",
   "authorUrl": "https://github.com/Asstrole",
   "isDesktopOnly": false

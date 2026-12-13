@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-13
+
+- **Interactive Taxonomy Digest & Color Filter Modal (`📊`):** Scan the active note (regular Markdown or ZotFlow standalone child-note tabs) for all semantic text colors, background highlights, and colored underlines; filter by category pill or keyword, click any passage to jump straight to its line, copy grouped Markdown, or insert a collapsible `[!abstract]- Taxonomy Digest` callout.
+- **True 3-Layer Mark Composability:** Text color, background highlight, and colored underline now compose independently (matching Zotero 7 ProseMirror) without wiping out each other's layers.
+- **Repeat Last Style (`Alt+R`), Cycle Mode (`Alt+M`), Clear Highlight Only (`Alt+Shift+0`) & Insert Palette Legend Table:** Fast single-hand coding workflow plus 1-click semantic legend generation.
+- **Reading-View `🔊` Pronounce Pill:** Selecting 2–60 characters in Reading View reveals a compact floating pronunciation pill.
+
 ## 1.0.1 — 2026-12-12
 
 - Shortened `manifest.json` description under Obsidian's 250-character Community Plugin limit (`191` chars).

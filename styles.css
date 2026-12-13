@@ -270,3 +270,83 @@ body .tnt-fmt-popover button.tnt-fmt-item {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* 4. Reading-View Mini Pronounce Pill & Taxonomy Digest Modal */
+body .tnt-floating-bar button.tnt-action.tnt-read-pron {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+.tnt-digest-modal .tnt-digest-search {
+  width: 100%;
+  margin: 6px 0 10px;
+}
+
+.tnt-digest-modal .tnt-digest-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tnt-digest-modal button.tnt-digest-pill {
+  padding: 3px 9px;
+  height: auto;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  border-left-width: 3px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tnt-digest-modal button.tnt-digest-pill.is-active {
+  background: rgba(46, 168, 229, 0.22);
+  border-color: var(--interactive-accent, #2ea8e5);
+}
+
+.tnt-digest-modal .tnt-digest-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.tnt-digest-modal .tnt-digest-item {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--interactive-accent, #2ea8e5);
+  background: var(--background-primary-alt);
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.tnt-digest-modal .tnt-digest-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.tnt-digest-modal .tnt-digest-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.tnt-digest-modal .tnt-digest-cat {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.tnt-digest-modal .tnt-digest-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-normal);
+}
