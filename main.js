@@ -559,6 +559,92 @@ function extractZotFlowAnnotationsToItems(rawAnnotations, slots, softSlot, fallb
   return items;
 }
 
+function parseZotLitIndexedKey(raw) {
+  const s = String(raw || "").trim();
+  const m = /^([A-Z0-9]{8})(?:g(\d+))?$/i.exec(s);
+  if (!m) return null;
+  return { key: m[1].toUpperCase(), groupID: m[2] ? m[2] : null };
+}
+
+function extractZotLitAnnotationsToItems(rawAnnotations, slots, softSlot, fallbackGroupID = null) {
+  const list = (rawAnnotations || [])
+    .filter((rec) => rec && !rec.trashed)
+    .slice()
+    .sort((a, b) => {
+      const da = a.data || a;
+      const db = b.data || b;
+      const sa = String(da.annotationSortIndex || da.sortIndex || "");
+      const sb = String(db.annotationSortIndex || db.sortIndex || "");
+      return sa.localeCompare(sb);
+    });
+
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const rec = list[i];
+    const d = rec.data || rec;
+    const type = String(d.annotationType || d.type || "highlight").toLowerCase();
+    const rawText = String(d.annotationText ?? d.text ?? "").replace(/\s+/g, " ").trim();
+    const rawComment = String(d.annotationComment ?? d.comment ?? "").replace(/\s+/g, " ").trim();
+    let text = "";
+    let comment = "";
+    let kind = type;
+    if (rawText) {
+      text = rawText;
+      comment = rawComment;
+    } else if (rawComment) {
+      text = type === "image" ? `[Image] ${rawComment}` : rawComment;
+      comment = "";
+      kind = type || "note";
+    } else {
+      continue;
+    }
+
+    let pageIndex = null;
+    try {
+      const rawPos = d.annotationPosition !== undefined ? d.annotationPosition : d.position;
+      const pos = typeof rawPos === "string" ? JSON.parse(rawPos) : rawPos;
+      if (pos && Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0) pageIndex = pos.pageIndex;
+    } catch (_) {}
+    const rawPageLabel = String(d.annotationPageLabel ?? d.pageLabel ?? "").trim();
+    const pageLabel = rawPageLabel || (pageIndex !== null ? String(pageIndex + 1) : "");
+
+    const normHex = parseAnyColorToHex(d.annotationColor ?? d.color ?? "");
+    const slot = normHex ? matchColorToSlot(normHex, "", slots, softSlot) : null;
+    const annKey = rec.key || d.key || "";
+    const parentKey = d.parentItem || d.parentKey || rec.parentKey || "";
+    const grp =
+      rec.groupID ??
+      d.groupID ??
+      (rec.library && rec.library.type === "group" ? rec.library.id : null) ??
+      fallbackGroupID;
+    const libPath = grp ? `groups/${encodeURIComponent(String(grp))}` : "library";
+    const pageParam = pageIndex !== null ? `page=${pageIndex + 1}` : pageLabel ? `page=${encodeURIComponent(pageLabel)}` : "";
+    const annParam = annKey ? `annotation=${encodeURIComponent(String(annKey))}` : "";
+    const qs = [pageParam, annParam].filter(Boolean).join("&");
+    const linkUrl = parentKey
+      ? `zotero://open-pdf/${libPath}/items/${encodeURIComponent(String(parentKey))}${qs ? `?${qs}` : ""}`
+      : "";
+
+    items.push({
+      line: -1,
+      col: i,
+      kind,
+      text,
+      comment,
+      linkUrl,
+      pageLabel,
+      source: "pdf",
+      hex: slot ? validHex(slot.hex, normHex || "#888888") : normHex || "#888888",
+      slotNum: slot ? slot.num : "custom",
+      slotId: slot ? slot.id : normHex ? `other:${normHex}` : "other:uncolored",
+      slotEmoji: slot ? slot.emoji : "🎨",
+      slotName: slot ? slot.name : normHex || "Uncategorized",
+      slotLabel: slot ? slot.label : normHex ? "Custom Color" : "Uncolored Annotation",
+    });
+  }
+  return items;
+}
+
 function buildDynamicCalloutCSS(settings) {
   const rules = [];
   const slots = Array.isArray(settings?.slots) && settings.slots.length ? settings.slots : DEFAULT_SLOTS;
@@ -1165,6 +1251,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.injectDynamicStyles();
     this.registerCommands();
     this.registerEditorContextMenu();
+    this.registerZotLitMenus();
     this.registerFloatingBarEvents();
     this.addSettingTab(new TaxonomyNotetakerSettingTab(this.app, this));
   }
@@ -1311,7 +1398,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   getActiveEditorAnyView() {
     const mdEd = this.app.workspace.activeEditor?.editor;
     if (mdEd) return mdEd;
-    const leafView = this.app.workspace.activeLeaf?.view;
+    const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
     if (leafView?.editor && typeof leafView.editor.getSelection === "function") return leafView.editor;
     if (leafView?.editor?.editor && typeof leafView.editor.editor.getSelection === "function") {
       return leafView.editor.editor;
@@ -1344,7 +1431,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   isZotFlowLeaf(leaf) {
-    const target = leaf || this.app.workspace.activeLeaf;
+    const target = leaf || this.app.workspace.getMostRecentLeaf?.();
     return target?.view?.getViewType?.() === ZF_NOTE_VIEW;
   }
 
@@ -1428,11 +1515,70 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     new Notice(`Taxonomy palette mode: ${label}`, 1500);
   }
 
-  async readZotFlowPdfAnnotations({ libraryID, attachmentKey, parentKey } = {}) {
-    const libNum = Number(libraryID);
+  getDefaultZoteroLibraryId() {
+    const zf = this.app.plugins?.plugins?.zotflow;
+    const cfg = zf?.settings?.librariesConfig;
+    if (cfg && typeof cfg === "object") {
+      const ids = Object.keys(cfg).filter((k) => /^\d+$/.test(k));
+      if (ids.length) return Number(ids[0]);
+    }
+    return NaN;
+  }
+
+  async readZoteroLocalAnnotations({ parentKey, attachmentKey, groupID } = {}) {
     const attKey = String(attachmentKey || "").trim();
     const parKey = String(parentKey || "").trim();
-    if (!Number.isFinite(libNum) || (!attKey && !parKey) || typeof indexedDB === "undefined") {
+    if (!attKey && !parKey) return [];
+    const prefix = groupID && String(groupID) !== "1" && String(groupID) !== "0"
+      ? `groups/${encodeURIComponent(String(groupID))}`
+      : "users/0";
+    const base = `http://localhost:23119/api/${prefix}`;
+    const headers = { "Zotero-Allowed-Request": "1" };
+
+    const getJson = async (url) => {
+      try {
+        const res = await requestUrl({ url, method: "GET", headers, throw: false });
+        if (res.status >= 200 && res.status < 300) {
+          return res.json ?? (res.text ? JSON.parse(res.text) : null);
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    try {
+      if (attKey) {
+        const anns = await getJson(`${base}/items/${encodeURIComponent(attKey)}/children?itemType=annotation&limit=100`);
+        return Array.isArray(anns) ? anns : [];
+      }
+      const children = await getJson(`${base}/items/${encodeURIComponent(parKey)}/children?itemType=attachment&limit=50`);
+      const atts = Array.isArray(children)
+        ? children.filter((a) => {
+            const ct = String(a?.data?.contentType || "").toLowerCase();
+            const fn = String(a?.data?.filename || a?.data?.title || "");
+            return ct === "application/pdf" || /\.pdf$/i.test(fn);
+          })
+        : [];
+      if (!atts.length) {
+        // Key might already be an attachment key
+        const direct = await getJson(`${base}/items/${encodeURIComponent(parKey)}/children?itemType=annotation&limit=100`);
+        return Array.isArray(direct) ? direct : [];
+      }
+      const out = [];
+      for (const att of atts) {
+        if (!att?.key) continue;
+        const anns = await getJson(`${base}/items/${encodeURIComponent(att.key)}/children?itemType=annotation&limit=100`);
+        if (Array.isArray(anns)) out.push(...anns);
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async readZotFlowPdfAnnotations({ libraryID, attachmentKey, parentKey } = {}) {
+    const attKey = String(attachmentKey || "").trim();
+    const parKey = String(parentKey || "").trim();
+    if ((!attKey && !parKey) || typeof indexedDB === "undefined") {
       return [];
     }
     try {
@@ -1471,58 +1617,83 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
             done([]);
             return;
           }
-          const tx = db.transaction(["items"], "readonly");
+          const storeNames = ["items"];
+          if (db.objectStoreNames.contains("libraries")) storeNames.push("libraries");
+          const tx = db.transaction(storeNames, "readonly");
           const store = tx.objectStore("items");
+          const libsStore = storeNames.includes("libraries") ? tx.objectStore("libraries") : null;
           const reqToPromise = (r) =>
             new Promise((res) => {
               r.onsuccess = () => res(r.result || []);
               r.onerror = () => res([]);
             });
 
-          const getChildrenByType = async (pKey, itemType) => {
-            try {
-              if (store.indexNames.contains("[libraryID+parentItem+itemType+trashed]")) {
-                return await reqToPromise(
-                  store.index("[libraryID+parentItem+itemType+trashed]").getAll([libNum, pKey, itemType, 0])
-                );
-              }
-            } catch (_) {}
-            const all = await reqToPromise(store.getAll());
-            return all.filter(
-              (x) =>
-                x &&
-                Number(x.libraryID) === libNum &&
-                x.parentItem === pKey &&
-                x.itemType === itemType &&
-                !x.trashed
-            );
-          };
-
           (async () => {
-            let rawAnns = [];
-            if (attKey) {
-              rawAnns = await getChildrenByType(attKey, "annotation");
-            } else {
-              let atts = await getChildrenByType(parKey, "attachment");
-              if (!atts.length) {
-                const selfRec = await new Promise((res) => {
-                  const g = store.get([libNum, parKey]);
-                  g.onsuccess = () => res(g.result || null);
-                  g.onerror = () => res(null);
+            const candidateLibs = [];
+            const addCand = (v) => {
+              const n = Number(v);
+              if (Number.isFinite(n) && n > 1 && !candidateLibs.includes(n)) candidateLibs.push(n);
+            };
+            addCand(libraryID);
+            addCand(this.getDefaultZoteroLibraryId());
+            if (libsStore) {
+              const allLibs = await reqToPromise(libsStore.getAll());
+              for (const l of allLibs) addCand(l && (l.id ?? l.libraryID));
+            }
+            if (!candidateLibs.length) {
+              done([]);
+              return;
+            }
+
+            const getChildrenByType = async (libNum, pKey, itemType) => {
+              try {
+                if (store.indexNames.contains("[libraryID+parentItem+itemType+trashed]")) {
+                  return await reqToPromise(
+                    store.index("[libraryID+parentItem+itemType+trashed]").getAll([libNum, pKey, itemType, 0])
+                  );
+                }
+              } catch (_) {}
+              const all = await reqToPromise(store.getAll());
+              return all.filter(
+                (x) =>
+                  x &&
+                  Number(x.libraryID) === libNum &&
+                  x.parentItem === pKey &&
+                  x.itemType === itemType &&
+                  !x.trashed
+              );
+            };
+
+            for (const libNum of candidateLibs) {
+              let rawAnns = [];
+              if (attKey) {
+                rawAnns = await getChildrenByType(libNum, attKey, "annotation");
+              } else {
+                let atts = await getChildrenByType(libNum, parKey, "attachment");
+                if (!atts.length) {
+                  const selfRec = await new Promise((res) => {
+                    const g = store.get([libNum, parKey]);
+                    g.onsuccess = () => res(g.result || null);
+                    g.onerror = () => res(null);
+                  });
+                  if (selfRec && selfRec.itemType === "attachment" && !selfRec.trashed) atts = [selfRec];
+                }
+                const pdfAtts = atts.filter((a) => {
+                  const ct = String(a.raw?.data?.contentType || "").toLowerCase();
+                  const fn = String(a.raw?.data?.filename || a.raw?.data?.title || "");
+                  return ct === "application/pdf" || /\.pdf$/i.test(fn);
                 });
-                if (selfRec && selfRec.itemType === "attachment" && !selfRec.trashed) atts = [selfRec];
+                for (const att of pdfAtts) {
+                  const childAnns = await getChildrenByType(libNum, att.key, "annotation");
+                  rawAnns.push(...childAnns);
+                }
               }
-              const pdfAtts = atts.filter((a) => {
-                const ct = String(a.raw?.data?.contentType || "").toLowerCase();
-                const fn = String(a.raw?.data?.filename || a.raw?.data?.title || "");
-                return ct === "application/pdf" || /\.pdf$/i.test(fn);
-              });
-              for (const att of pdfAtts) {
-                const childAnns = await getChildrenByType(att.key, "annotation");
-                rawAnns.push(...childAnns);
+              if (rawAnns.length) {
+                done(rawAnns);
+                return;
               }
             }
-            done(rawAnns);
+            done([]);
           })().catch(() => done([]));
         } catch (_) {
           done([]);
@@ -1531,9 +1702,80 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
   }
 
+  async resolvePdfAnnotationsForItem({ libraryID, attachmentKey, parentKey, groupID } = {}) {
+    const zfAnns = await this.readZotFlowPdfAnnotations({ libraryID, attachmentKey, parentKey });
+    if (zfAnns.length) {
+      const libNum = Number(zfAnns[0]?.libraryID || libraryID || this.getDefaultZoteroLibraryId());
+      return extractZotFlowAnnotationsToItems(zfAnns, this.settings.slots, this.settings.softSlot, Number.isFinite(libNum) ? libNum : null);
+    }
+    const localAnns = await this.readZoteroLocalAnnotations({ attachmentKey, parentKey, groupID });
+    if (localAnns.length) {
+      return extractZotLitAnnotationsToItems(localAnns, this.settings.slots, this.settings.softSlot, groupID || null);
+    }
+    return [];
+  }
+
+  registerZotLitMenus() {
+    // Passive workspace listeners for ZotLit (zero hard dependency on ZotLit)
+    this.registerEvent(
+      this.app.workspace.on("zotlit:item-menu", (menu, info) => {
+        const parsed = parseZotLitIndexedKey(info?.indexedKey);
+        if (!parsed) return;
+        menu.addItem((item) => {
+          item
+            .setTitle("📊 Taxonomy Digest: Extract PDF Annotations")
+            .setIcon("palette")
+            .onClick(async () => {
+              const pdfItems = await this.resolvePdfAnnotationsForItem({
+                libraryID: parsed.groupID ? Number(parsed.groupID) : this.getDefaultZoteroLibraryId(),
+                parentKey: parsed.key,
+                groupID: parsed.groupID,
+              });
+              if (!pdfItems.length) {
+                new Notice("No PDF annotations found in ZotFlow cache or local Zotero for this item.");
+                return;
+              }
+              new TaxonomyDigestModal(this.app, this, parsed.key, [], null, {
+                pdfItems,
+                initialSource: "pdf",
+              }).open();
+            });
+        });
+      })
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("zotlit:annotation-menu", (menu, info) => {
+        const rawAnns = Array.isArray(info?.annotations) ? info.annotations : [];
+        if (!rawAnns.length) return;
+        menu.addItem((item) => {
+          item
+            .setTitle("📊 Taxonomy Digest: Extract Selected Annotations")
+            .setIcon("palette")
+            .onClick(() => {
+              const pdfItems = extractZotLitAnnotationsToItems(
+                rawAnns,
+                this.settings.slots,
+                this.settings.softSlot,
+                null
+              );
+              if (!pdfItems.length) {
+                new Notice("No text or comments found in the selected ZotLit annotation(s).");
+                return;
+              }
+              new TaxonomyDigestModal(this.app, this, "ZotLit Annotations", [], null, {
+                pdfItems,
+                initialSource: "pdf",
+              }).open();
+            });
+        });
+      })
+    );
+  }
+
   async openTaxonomyDigest(editor) {
     const ed = editor || this.getActiveEditorAnyView();
-    const leafView = this.app.workspace.activeLeaf?.view;
+    const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
     const viewType = leafView?.getViewType?.();
 
     if (viewType === ZF_READER_VIEW) {
@@ -1542,13 +1784,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const attachmentKey = String(st?.itemKey || leafView.attachmentItem?.key || "").trim();
       const title =
         (typeof leafView.getDisplayText === "function" && leafView.getDisplayText()) || "PDF Annotations";
-      const rawAnns = await this.readZotFlowPdfAnnotations({ libraryID, attachmentKey });
-      const pdfItems = extractZotFlowAnnotationsToItems(
-        rawAnns,
-        this.settings.slots,
-        this.settings.softSlot,
-        libraryID
-      );
+      const pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID, attachmentKey });
       new TaxonomyDigestModal(this.app, this, title, [], null, { pdfItems, initialSource: "pdf" }).open();
       return;
     }
@@ -1570,12 +1806,44 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const noteItems = extractCodedPassages(content, this.settings.slots, this.settings.softSlot);
 
     let pdfItems = [];
-    const fm = leafView?.file ? this.app.metadataCache?.getFileCache?.(leafView.file)?.frontmatter : null;
-    const zKey = fm && typeof fm["zotero-key"] === "string" ? fm["zotero-key"].trim() : "";
-    const libId = fm && fm["library-id"] != null ? Number(fm["library-id"]) : NaN;
-    if (zKey && Number.isFinite(libId)) {
-      const rawAnns = await this.readZotFlowPdfAnnotations({ libraryID: libId, parentKey: zKey });
-      pdfItems = extractZotFlowAnnotationsToItems(rawAnns, this.settings.slots, this.settings.softSlot, libId);
+    if (viewType === ZF_NOTE_VIEW && leafView?.noteItem?.parentItem) {
+      const ni = leafView.noteItem;
+      pdfItems = await this.resolvePdfAnnotationsForItem({
+        libraryID: Number(ni.libraryID || this.getDefaultZoteroLibraryId()),
+        parentKey: String(ni.parentItem).trim(),
+      });
+    } else if (leafView?.file) {
+      const cache = this.app.metadataCache?.getFileCache?.(leafView.file);
+      const fm = cache?.frontmatter;
+      const zKey = fm && String(fm["zotero-key"] || fm["item-key"] || fm["zotero_key"] || "").trim();
+      const libId = fm && fm["library-id"] != null ? Number(fm["library-id"]) : this.getDefaultZoteroLibraryId();
+      if (zKey && /^[A-Z0-9]{8}$/i.test(zKey)) {
+        pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID: libId, parentKey: zKey });
+      } else {
+        // Fallback: inspect ZotLit / ZotFlow PDF links in note body
+        const allLinks = [...(cache?.links || []), ...(cache?.embeds || [])];
+        for (const ref of allLinks) {
+          const raw = String(ref.original || ref.link || "");
+          const mZf = /obsidian:\/\/zotflow\?[^)\s]*type=open-attachment[^)\s]*key=([A-Z0-9]{8})/i.exec(raw);
+          if (mZf) {
+            const mLib = /libraryID=(\d+)/i.exec(raw);
+            pdfItems = await this.resolvePdfAnnotationsForItem({
+              libraryID: mLib ? Number(mLib[1]) : this.getDefaultZoteroLibraryId(),
+              attachmentKey: mZf[1],
+            });
+            break;
+          }
+          const mZot = /zotero:\/\/open-pdf\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8})/i.exec(raw);
+          if (mZot) {
+            pdfItems = await this.resolvePdfAnnotationsForItem({
+              libraryID: mZot[1] ? Number(mZot[1]) : this.getDefaultZoteroLibraryId(),
+              attachmentKey: mZot[2],
+              groupID: mZot[1] || null,
+            });
+            break;
+          }
+        }
+      }
     }
 
     const initialSource = !noteItems.length && pdfItems.length ? "pdf" : "note";
@@ -2464,5 +2732,7 @@ module.exports._helpers = {
   extractCodedPassages,
   formatDigestMarkdown,
   extractZotFlowAnnotationsToItems,
+  extractZotLitAnnotationsToItems,
+  parseZotLitIndexedKey,
   buildDynamicCalloutCSS,
 };

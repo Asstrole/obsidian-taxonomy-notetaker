@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 — 2026-12-13
+
+- **ZotLit Library & Annotation View Integration (Zero Hard Dependency):** Registered passive `zotlit:item-menu` (`📊 Taxonomy Digest: Extract PDF Annotations`) and `zotlit:annotation-menu` (`📊 Taxonomy Digest: Extract Selected Annotations`) handlers. ZotLit users can build colored `[!tnt-1..9]` visual summary boxes directly from ZotLit's live annotations (with clickable `zotero://open-pdf/...` page & annotation links) even without ZotFlow installed.
+- **ZotFlow Standalone Child-Note & ZotLit Literature Note Discovery:** Upgraded `Taxonomy: 📊 Extract & Filter Coded Passages` to detect `zotflow-note-editor-view` parent PDF annotations, ZotLit `item-key`/`zotero_key` frontmatter, and body `zotero://open-pdf/...` or `obsidian://zotflow` attachment links, with automatic Zotero 7 Local HTTP API (`localhost:23119`) fallback when ZotFlow's IndexedDB cache is unavailable.
+- **Obsidian API Hygiene:** Replaced all deprecated `workspace.activeLeaf` calls with `workspace.getMostRecentLeaf()` (zero Obsidian review warnings, `isDesktopOnly: false`).
+
 ## 1.2.0 — 2026-12-13
 
 - **Visual-Book-Style Colored Summary Callout Boxes (`[!tnt-1]` … `[!tnt-9]`, `[!tnt-soft]`, `[!tnt-custom]`):** Upgraded `formatDigestMarkdown()` and `TaxonomyDigestModal` with **Insert Colored Summary Boxes** (and **Copy Colored Summary Boxes**). Emits a separate, dynamically styled color-accented Markdown callout per active semantic slot using live custom slot names, semantic meanings, and hex colors (`<style id="tnt-obsidian-dynamic-style">`), with automatic fallback styling (`[!tnt-custom]`) for unmapped colors and full preservation of `zotero://` / `obsidian://zotflow` `(p. X)` back-links and annotation comment sub-bullets.

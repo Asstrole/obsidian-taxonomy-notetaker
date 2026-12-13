@@ -1,10 +1,13 @@
 <h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Note-Taker icon"> Taxonomy Note-Taker for Obsidian</h1>
 
-Keyboard-first **semantic text colors, background highlights, and colored underlines** (`Alt+1..9`), a **3-mode floating selection palette** (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline) with an embedded **`Aa` text-formatting menu** and **5-tier studio audio pronunciation (`🔊`)**, optional **softer dark-mode default prose**, and a **customizable 10-slot semantic palette** with JSON export/import.
+Keyboard-first **semantic text colors, background highlights, and colored underlines** (`Alt+1..9`, `Alt+R` repeat), a **3-mode floating selection palette** (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline) with an embedded **`Aa` text-formatting menu** and **5-tier studio audio pronunciation (`🔊`)**, an interactive **Taxonomy Digest & Colored Visual Summary Box builder (`📊`)** for regular notes, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** PDFs, optional **softer dark-mode default prose**, and a **customizable 10-slot semantic palette** with JSON export/import.
 
-Works standalone in **any** Obsidian vault (desktop & mobile, zero Zotero dependency) — and automatically adapts highlight syntax when editing [ZotFlow](https://github.com/duanxianpi/obsidian-zotflow) child notes for lossless round-trip sync with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)**.
+Works standalone in **any** Obsidian vault (**Desktop & Mobile**, `isDesktopOnly: false`, zero hard Zotero dependency) — and stays in 1-to-1 parity with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)**.
 
-> **Using Zotero 7 too?** Pair with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** and **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** for an identical cross-app note-taking palette.
+> **Companion Research Suite:**
+> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — identical semantic palette, note fonts (`F`), colored summary notes, and 1-click Obsidian launch inside Zotero Desktop.
+> - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — optional verbatim-grounded AI first-pass PDF highlighter that inherits your live custom palette automatically.
+> - **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, and inline citation popovers.
 
 ![Floating swatch bar preview](docs/preview.svg)
 
@@ -15,16 +18,47 @@ Works standalone in **any** Obsidian vault (desktop & mobile, zero Zotero depend
 | Feature | What it does |
 |---|---|
 | **3-Mode Floating Palette (`[A][🖍][U]`)** | Select 2+ characters to reveal a sleek floating pill. Switch in 1 click (or `Alt+M`) between **Text Color** (`<span style="color: …">`), **Background Highlight** (`<mark class="hl-…">` or Zotero-native `<span style="background-color: #hex80">`), and **Colored Underline** (`<u style="text-decoration-color: …">`). All 3 layers compose independently without overwriting each other. |
-| **Keyboard Shortcuts (`Alt+1..9`, `Alt+R`)** | Instant semantic text colors (`Alt+1`–`Alt+9`), explicit soft gray (`Alt+Shift+8`), large headword (`Alt+Shift+5`, without forced underline), **repeat last applied style (`Alt+R`)**, cycle mode (`Alt+M`), clear highlight only (`Alt+Shift+0`), and clear all (`Alt+0`). |
-| **Taxonomy Digest & Colored Summary Boxes (`📊`)** | Run **Taxonomy: 📊 Extract & Filter Coded Passages (Note / PDF)** (or right-click anywhere in a note) to filter color-coded text, highlights, colored underlines, or ZotFlow PDF annotations by live semantic category, jump to line or PDF annotation, copy grouped Markdown, or insert **Visual-Book-style Colored Summary Callout Boxes** (`[!tnt-1]`…`[!tnt-9]`, `[!tnt-soft]`, `[!tnt-custom]`) with preserved `zotero://` / `obsidian://zotflow` `(p. X)` back-links. |
-| **Embedded `Aa` Text Formatting Menu** | Format selections without reaching for toolbars: Bold, Italic, Underline, Strikethrough, Subscript, Superscript, Inline Code, Headings 1–3, Paragraph, Bulleted List, To-do List (`- [ ]`), Numbered List, Block Quote, and Clear Formatting. |
-| **5-Tier Studio Audio Pronunciation (`🔊`)** | Click `🔊` in the floating palette, right-click menu, or **Reading View selection pill** to hear words or phrases pronounced via Google Dictionary Studio MP3 → Oxford MP3 → Free Dictionary API → Google Neural TTS → offline `speechSynthesis` (US/UK accent selectable). |
-| **Fully Editable 10-Slot Palette & Legend** | Customize every slot's hex color, name, and semantic meaning in **Settings → Taxonomy Note-Taker** (with dynamic `<mark>` highlight CSS, 1-click JSON Export / Import directly compatible with Zotero 7, and an **Insert Semantic Palette Legend Table** command). |
-| **Optional Soft Dark-Mode Prose** | Enable softer default dark-mode prose (`#B0B4BC`, configurable) so Pure White (`Alt+9`) stands out cleanly without modifying your Markdown files. |
-| **Clean Right-Click Submenus** | Organized `🎨 Taxonomy Text Color`, `🖍️ Taxonomy Highlight`, `🖊️ Taxonomy Colored Underline`, `🔤 Large Headword`, `🧹 Clear`, and `🔊 Pronounce` right-click items. |
-| **Automatic ZotFlow Compatibility** | Zero hard dependency on Zotero. If editing inside a ZotFlow child-note tab, Auto highlight mode emits native Zotero `<span style="background-color: #hex80">` markup automatically; if ZotFlow's IndexedDB is present, the Digest modal also reads color-coded PDF annotations directly from ZotFlow PDF Reader tabs or `zotero-key` literature notes. |
+| **Keyboard Shortcuts (`Alt+1..9`, `Alt+R`)** | Instant semantic text colors (`Alt+1`–`Alt+9`), explicit soft gray (`Alt+Shift+8`), large headword (`Alt+Shift+5`, no forced underline), **repeat last applied style (`Alt+R`)**, cycle mode (`Alt+M`), clear highlight only (`Alt+Shift+0`), and clear all (`Alt+0`). |
+| **Taxonomy Digest & Colored Summary Boxes (`📊`)** | Extract & filter color-coded passages from notes **or** PDF annotations (ZotLit Library/Annotation views, ZotFlow PDF Reader, ZotFlow child notes, or Zotero 7 Local API fallback). Jump to line/annotation or insert **Visual-Book-style Colored Summary Callout Boxes** (`[!tnt-1]`…`[!tnt-9]`, `[!tnt-soft]`, `[!tnt-custom]`) with preserved `zotero://open-pdf/...` & `obsidian://zotflow?...` `(p. X)` back-links. |
+| **ZotLit & ZotFlow Seamless Integration** | Zero hard dependencies. Adds passive right-click actions in ZotLit's Library View (`zotlit:item-menu`) and Annotation View (`zotlit:annotation-menu`), reads ZotFlow IndexedDB PDF annotations read-only, falls back to Zotero 7's Local HTTP API (`localhost:23119`) when ZotFlow isn't installed, and emits Zotero-native highlight markup automatically inside ZotFlow child-note tabs. |
+| **Embedded `Aa` Text Formatting Menu** | Bold, Italic, Underline, Strikethrough, Sub/Superscript, Inline Code, Headings 1–3, Paragraph, Bulleted List, To-do List (`- [ ]`), Numbered List, Block Quote, and Clear Formatting right inside the floating bar. |
+| **5-Tier Studio Audio Pronunciation (`🔊`)** | Click `🔊` in the floating palette, right-click menu, or **Reading View selection pill** (Google Dictionary Studio MP3 → Oxford MP3 → Free Dictionary API → Google Neural TTS → offline `speechSynthesis`, US/UK accent selectable). |
+| **Editable 10-Slot Palette & JSON Sync** | Customize every slot's hex color, name, and semantic meaning in Settings with live dynamic CSS, 1-click **Palette JSON Export / Import** (100% compatible with Zotero 7), and **Insert Semantic Palette Legend Table**. |
+| **Optional Soft Dark-Mode Prose** | Softer dark-mode default prose (`#B0B4BC`, opt-in) so Pure White (`Alt+9`) stands out crisply without editing your Markdown files. |
 
-### Default Palette (All Editable in Settings)
+![Taxonomy Digest Modal and Colored Summary Callout Boxes](docs/digest-modal.svg)
+
+---
+
+## How-To Workflows
+
+### 1. Fast Color-Coding While Reading & Writing
+- Select text and press `Alt+1`…`Alt+9` for semantic text colors, or click `[A]`, `[🖍]`, or `[U]` on the floating bar to layer text color, highlight, and colored underline independently.
+- Press `Alt+R` on any new selection to repeat your previous color, highlight, or underline in one keystroke.
+
+### 2. Building Visual Colored Summary Boxes (`[!tnt-1..9]`)
+- **From any Markdown note or ZotFlow child note:** Open Command Palette → **Taxonomy: 📊 Extract & Filter Coded Passages (Note / PDF)** (or right-click inside the editor) → switch between **📝 Note Passages** and **📄 PDF Annotations** → click **Insert Colored Summary Boxes**.
+- **From ZotLit:** Right-click any paper in ZotLit's Library View (`📊 Taxonomy Digest: Extract PDF Annotations`) or select highlights in ZotLit's Annotation View → right-click → **📊 Taxonomy Digest: Extract Selected Annotations**.
+- **From ZotFlow PDF Reader:** Run **Taxonomy: 📊 Extract & Filter Coded Passages** while viewing any PDF.
+
+### 3. Syncing Your Custom Palette Between Zotero 7 and Obsidian
+1. In Zotero **Settings → Taxonomy Note-Taker** (or Obsidian **Settings → Taxonomy Note-Taker**), click **Copy Palette JSON**.
+2. In the other app's Settings, click **Import JSON…** and paste. Both apps — plus **Taxonomy PDF Triage** — immediately adopt your exact colors and meanings.
+
+---
+
+## Sample Output (Colored Summary Callout Boxes)
+
+```markdown
+> [!tnt-4] 🟢 Green — Results, Findings, Assertions, Outcomes, Effects (2)
+> - Survey responses from 212 gardeners indicate weekly participation raised neighbor trust. *(highlight)* ([p. 101](zotero://open-pdf/library/items/PDFKEY?page=1&annotation=ANNKEY))
+>   - *Note:* Primary quantitative outcome; compare with lease tenure data.
+> - Cross-age mentorship occurred spontaneously in 74% of observed weekend workdays. *(highlight)* ([p. 104](zotero://open-pdf/library/items/PDFKEY?page=4&annotation=ANNKEY2))
+```
+
+---
+
+## Default Palette (All Editable in Settings)
 
 | Shortcut | Color | Hex | Default Meaning |
 |---|---|---|---|
@@ -46,7 +80,7 @@ Works standalone in **any** Obsidian vault (desktop & mobile, zero Zotero depend
 ## Installation
 
 ### Option A — Install via BRAT (1-Click Auto-Updates)
-1. Install **[BRAT](https://obsidian.md/plugins?id=obsidian42-brat)** from Obsidian's Community Plugins browser.
+1. Install **[BRAT](https://obsidian.md/plugins?id=obsidian42-brat)** from Community Plugins.
 2. Open **Settings → BRAT → Add Beta plugin** and enter:
    ```text
    Asstrole/obsidian-taxonomy-notetaker
