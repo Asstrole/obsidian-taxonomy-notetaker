@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2026-12-13
+
+- **Visual-Book-Style Colored Summary Callout Boxes (`[!tnt-1]` … `[!tnt-9]`, `[!tnt-soft]`, `[!tnt-custom]`):** Upgraded `formatDigestMarkdown()` and `TaxonomyDigestModal` with **Insert Colored Summary Boxes** (and **Copy Colored Summary Boxes**). Emits a separate, dynamically styled color-accented Markdown callout per active semantic slot using live custom slot names, semantic meanings, and hex colors (`<style id="tnt-obsidian-dynamic-style">`), with automatic fallback styling (`[!tnt-custom]`) for unmapped colors and full preservation of `zotero://` / `obsidian://zotflow` `(p. X)` back-links and annotation comment sub-bullets.
+- **Direct ZotFlow PDF Annotations Digest (Zero Hard Dependency):** When invoked inside a ZotFlow PDF Reader tab (`zotflow-zotero-reader-view`) or any literature note with `zotero-key` + `library-id` frontmatter (when ZotFlow's `"zotflow-dev"` IndexedDB is present), `Taxonomy: 📊 Extract & Filter Coded Passages` reads PDF annotations directly read-only and builds filterable colored summary boxes with clickable `obsidian://zotflow?type=open-annotation&...` page links.
+
 ## 1.1.0 — 2026-12-13
 
 - **Interactive Taxonomy Digest & Color Filter Modal (`📊`):** Scan the active note (regular Markdown or ZotFlow standalone child-note tabs) for all semantic text colors, background highlights, and colored underlines; filter by category pill or keyword, click any passage to jump straight to its line, copy grouped Markdown, or insert a collapsible `[!abstract]- Taxonomy Digest` callout.

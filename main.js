@@ -18,6 +18,8 @@ const { Plugin, Notice, PluginSettingTab, Setting, Modal, requestUrl } = require
 
 const STYLE_ID = "tnt-obsidian-dynamic-style";
 const ZF_NOTE_VIEW = "zotflow-note-editor-view";
+const ZF_READER_VIEW = "zotflow-zotero-reader-view";
+const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 const DEFAULT_SLOTS = [
@@ -191,15 +193,76 @@ function matchColorToSlot(hex, markClass, slots, softSlot) {
   const exact = all.find((sl) => validHex(sl.hex, "") === norm);
   if (exact) return exact;
   let best = null;
-  let bestDist = 72;
+  let bestDist = Infinity;
   for (const sl of all) {
     const d = colorDistance(norm, validHex(sl.hex, "#888888"));
-    if (d < bestDist) {
+    if (d <= 72 && d < bestDist) {
       bestDist = d;
       best = sl;
     }
   }
   return best;
+}
+
+function decodeHtmlEntities(s) {
+  return String(s || "")
+    .replace(/&#x26;/gi, "&")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"');
+}
+
+function extractPageLabelFromLink(labelText, url) {
+  const lbl = String(labelText || "").trim();
+  const mLbl = /(?:^|[\s,])(?:p\.?\s*|page\s+)([0-9ivxlcdm]+)\b/i.exec(lbl);
+  if (mLbl) return mLbl[1];
+  const decoded = decodeHtmlEntities(url);
+  const mPage = /[?&]page=(\d+)/i.exec(decoded);
+  if (mPage) return mPage[1];
+  const mNav = /[?&]navigation=([^&#]+)/i.exec(decoded);
+  if (mNav) {
+    try {
+      const nav = JSON.parse(decodeURIComponent(mNav[1]));
+      if (nav && Number.isInteger(nav.pageIndex) && nav.pageIndex >= 0) {
+        return String(nav.pageIndex + 1);
+      }
+    } catch (_) {}
+  }
+  return "";
+}
+
+function extractBackLinkForSpan(innerHtml, trailingSlice) {
+  const linkRes = [
+    /<a\s+[^>]*href=["']((?:zotero:\/\/|obsidian:\/\/zotflow)[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i,
+    /\[([^\]]+)\]\(((?:zotero:\/\/|obsidian:\/\/zotflow)[^)\s]+)\)/i,
+    /((?:zotero:\/\/open-pdf\/|obsidian:\/\/zotflow\?)[^\s)\]<>"']+)/i,
+  ];
+  for (const source of [String(innerHtml || ""), String(trailingSlice || "")]) {
+    for (let i = 0; i < linkRes.length; i++) {
+      const m = linkRes[i].exec(source);
+      if (!m) continue;
+      if (i === 0) {
+        const url = decodeHtmlEntities(m[1]);
+        const lbl = stripHtmlTags(m[2]);
+        return { linkUrl: url, pageLabel: extractPageLabelFromLink(lbl, url) };
+      }
+      if (i === 1) {
+        const url = decodeHtmlEntities(m[2]);
+        return { linkUrl: url, pageLabel: extractPageLabelFromLink(m[1], url) };
+      }
+      const url = decodeHtmlEntities(m[1]);
+      return { linkUrl: url, pageLabel: extractPageLabelFromLink("", url) };
+    }
+  }
+  return { linkUrl: "", pageLabel: "" };
+}
+
+function slotSortOrder(slots, softSlot) {
+  const order = (slots || DEFAULT_SLOTS).map((s) => s.id);
+  if (softSlot?.id) order.push(softSlot.id);
+  else order.push("soft");
+  return order;
 }
 
 function extractCodedPassages(markdownText, slots, softSlot) {
@@ -215,7 +278,59 @@ function extractCodedPassages(markdownText, slots, softSlot) {
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx];
-    if (!line || (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u ") && !line.includes("<font"))) {
+    if (!line) continue;
+
+    // Recognize ZotFlow literature-note annotation callouts (> [!zotflow-highlight-#hex] [Title, p.X](obsidian://zotflow?...))
+    const zfCallout = /^>\s*\[!zotflow-(highlight|underline|note)-(#?[0-9a-f]{6})\]\s*(.*)$/i.exec(line);
+    if (zfCallout) {
+      const kind = zfCallout[1].toLowerCase();
+      const hex = parseAnyColorToHex(zfCallout[2]);
+      const headerRest = zfCallout[3] || "";
+      const linkInfo = extractBackLinkForSpan("", headerRest);
+      const quoteParts = [];
+      const commentParts = [];
+      let j = lineIdx + 1;
+      while (j < lines.length && /^>/.test(lines[j])) {
+        const bodyLine = lines[j].replace(/^>\s?/, "");
+        if (/^<!--\s*ZF_ANNO_/.test(bodyLine.trim())) {
+          j++;
+          continue;
+        }
+        if (/^>\s*/.test(bodyLine)) {
+          const q = bodyLine.replace(/^>\s?/, "").trim();
+          if (q) quoteParts.push(q);
+        } else if (bodyLine.trim()) {
+          commentParts.push(bodyLine.trim());
+        }
+        j++;
+      }
+      const text = stripHtmlTags(quoteParts.join(" ") || commentParts.join(" "));
+      const comment = quoteParts.length ? stripHtmlTags(commentParts.join(" ")) : "";
+      if (text && hex) {
+        const slot = matchColorToSlot(hex, "", slots, softSlot);
+        const slotId = slot ? slot.id : `other:${hex}`;
+        items.push({
+          line: lineIdx,
+          col: 0,
+          kind,
+          text,
+          comment,
+          linkUrl: linkInfo.linkUrl,
+          pageLabel: linkInfo.pageLabel,
+          source: "note",
+          hex: slot ? validHex(slot.hex, hex) : hex,
+          slotNum: slot ? slot.num : "custom",
+          slotId,
+          slotEmoji: slot ? slot.emoji : "🎨",
+          slotName: slot ? slot.name : hex,
+          slotLabel: slot ? slot.label : "Custom Color",
+        });
+      }
+      lineIdx = j - 1;
+      continue;
+    }
+
+    if (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u ") && !line.includes("<font")) {
       continue;
     }
     const lineSeen = new Set();
@@ -225,7 +340,8 @@ function extractCodedPassages(markdownText, slots, softSlot) {
       let m;
       while ((m = pat.re.exec(line)) !== null) {
         const rawAttr = m[1] || "";
-        const text = stripHtmlTags(m[2] || "");
+        const innerHtml = m[2] || "";
+        const text = stripHtmlTags(innerHtml);
         if (!text) continue;
         let markClass = "";
         let hex = "";
@@ -236,9 +352,15 @@ function extractCodedPassages(markdownText, slots, softSlot) {
           hex = parseAnyColorToHex(rawAttr);
           if (!hex) continue;
         }
+        const afterEnd = m.index + m[0].length;
+        const rest = line.slice(afterEnd);
+        const nextTagRel = rest.search(/<(?:span|mark|font|u)\b/i);
+        const trailingSlice = nextTagRel === -1 ? rest : rest.slice(0, nextTagRel);
+        const linkInfo = extractBackLinkForSpan(innerHtml, trailingSlice);
+
         const slot = matchColorToSlot(hex, markClass, slots, softSlot);
         const slotId = slot ? slot.id : `other:${hex}`;
-        const dedupKey = `${slotId}|${pat.kind}|${text}`;
+        const dedupKey = `${slotId}|${pat.kind}|${text}|${linkInfo.linkUrl}`;
         if (lineSeen.has(dedupKey)) continue;
         lineSeen.add(dedupKey);
         lineItems.push({
@@ -246,7 +368,12 @@ function extractCodedPassages(markdownText, slots, softSlot) {
           col: m.index,
           kind: pat.kind,
           text,
+          comment: "",
+          linkUrl: linkInfo.linkUrl,
+          pageLabel: linkInfo.pageLabel,
+          source: "note",
           hex: slot ? validHex(slot.hex, hex || "#888888") : hex,
+          slotNum: slot ? slot.num : "custom",
           slotId,
           slotEmoji: slot ? slot.emoji : "🎨",
           slotName: slot ? slot.name : hex,
@@ -260,42 +387,203 @@ function extractCodedPassages(markdownText, slots, softSlot) {
   return items;
 }
 
-function formatDigestMarkdown(items, asCallout = false) {
-  const groups = new Map();
-  for (const it of items) {
-    if (!groups.has(it.slotId)) {
-      groups.set(it.slotId, {
+function formatLinkSuffix(it) {
+  if (!it || !it.linkUrl) return "";
+  const rawLbl = String(it.pageLabel || "").trim();
+  const lbl = rawLbl ? (/^p\./i.test(rawLbl) ? rawLbl : `p. ${rawLbl}`) : "PDF";
+  return ` ([${lbl}](${it.linkUrl}))`;
+}
+
+function formatDigestMarkdown(items, mode = "markdown", slots = null, softSlot = null) {
+  const fmt = mode === true ? "callout" : mode === false ? "markdown" : mode || "markdown";
+  const groupsMap = new Map();
+  for (const it of items || []) {
+    if (!groupsMap.has(it.slotId)) {
+      groupsMap.set(it.slotId, {
+        slotId: it.slotId,
+        slotNum: it.slotNum || "custom",
         emoji: it.slotEmoji,
         name: it.slotName,
         label: it.slotLabel,
+        hex: it.hex,
         items: [],
       });
     }
-    groups.get(it.slotId).items.push(it);
+    groupsMap.get(it.slotId).items.push(it);
   }
+
+  const order = slotSortOrder(slots, softSlot);
+  const groups = [...groupsMap.values()].sort((a, b) => {
+    const ia = order.indexOf(a.slotId);
+    const ib = order.indexOf(b.slotId);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+
   const out = [];
-  if (asCallout) {
+  if (fmt === "boxes") {
+    for (const g of groups) {
+      const calloutType = `tnt-${g.slotNum || "custom"}`;
+      const head = `${g.emoji} ${g.name}${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
+      out.push(`> [!${calloutType}] ${head}`);
+      for (const it of g.items) {
+        const tag =
+          it.kind === "highlight"
+            ? " *(highlight)*"
+            : it.kind === "underline"
+            ? " *(underline)*"
+            : it.kind === "note"
+            ? " *(note)*"
+            : it.kind === "image"
+            ? " *(image)*"
+            : "";
+        const linkPart = formatLinkSuffix(it);
+        out.push(`> - ${it.text}${tag}${linkPart}`);
+        if (it.comment) out.push(`>   - *Note:* ${it.comment}`);
+      }
+      out.push("");
+    }
+    return out.join("\n").trimEnd();
+  }
+
+  if (fmt === "callout") {
     out.push(`> [!abstract]- Taxonomy Digest (${items.length} coded passage${items.length === 1 ? "" : "s"})`);
   }
-  for (const g of groups.values()) {
+  for (const g of groups) {
     const head = `${g.emoji} **${g.name}**${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
-    if (asCallout) {
+    if (fmt === "callout") {
       out.push(`> ${head}`);
       for (const it of g.items) {
-        const tag = it.kind === "highlight" ? " *(highlight)*" : it.kind === "underline" ? " *(underline)*" : "";
-        out.push(`> - ${it.text}${tag}`);
+        const tag =
+          it.kind === "highlight"
+            ? " *(highlight)*"
+            : it.kind === "underline"
+            ? " *(underline)*"
+            : it.kind === "note"
+            ? " *(note)*"
+            : "";
+        const linkPart = formatLinkSuffix(it);
+        out.push(`> - ${it.text}${tag}${linkPart}`);
+        if (it.comment) out.push(`>   - *Note:* ${it.comment}`);
       }
       out.push(">");
     } else {
       out.push(`### ${head}`);
       for (const it of g.items) {
-        const tag = it.kind === "highlight" ? " *(highlight)*" : it.kind === "underline" ? " *(underline)*" : "";
-        out.push(`- ${it.text}${tag} *(L${it.line + 1})*`);
+        const tag =
+          it.kind === "highlight"
+            ? " *(highlight)*"
+            : it.kind === "underline"
+            ? " *(underline)*"
+            : it.kind === "note"
+            ? " *(note)*"
+            : "";
+        const linkPart = formatLinkSuffix(it);
+        const loc = linkPart ? "" : typeof it.line === "number" && it.line >= 0 ? ` *(L${it.line + 1})*` : "";
+        out.push(`- ${it.text}${tag}${linkPart}${loc}`);
+        if (it.comment) out.push(`  - *Note:* ${it.comment}`);
       }
       out.push("");
     }
   }
   return out.join("\n").trimEnd();
+}
+
+function extractZotFlowAnnotationsToItems(rawAnnotations, slots, softSlot, fallbackLibraryID) {
+  const list = (rawAnnotations || [])
+    .filter((rec) => rec && !rec.trashed && (rec.itemType === "annotation" || rec.raw?.data?.itemType === "annotation"))
+    .slice()
+    .sort((a, b) => {
+      const sa = String(a.raw?.data?.annotationSortIndex || a.annotationSortIndex || "");
+      const sb = String(b.raw?.data?.annotationSortIndex || b.annotationSortIndex || "");
+      return sa.localeCompare(sb);
+    });
+
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const rec = list[i];
+    const d = rec.raw?.data || rec;
+    const type = String(d.annotationType || "highlight").toLowerCase();
+    const rawText = String(d.annotationText || "").replace(/\s+/g, " ").trim();
+    const rawComment = String(d.annotationComment || "").replace(/\s+/g, " ").trim();
+    let text = "";
+    let comment = "";
+    let kind = type;
+    if (rawText) {
+      text = rawText;
+      comment = rawComment;
+    } else if (rawComment) {
+      text = type === "image" ? `[Image] ${rawComment}` : rawComment;
+      comment = "";
+      kind = type || "note";
+    } else {
+      continue;
+    }
+
+    let pageIndex = null;
+    try {
+      const pos = typeof d.annotationPosition === "string" ? JSON.parse(d.annotationPosition) : d.annotationPosition;
+      if (pos && Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0) pageIndex = pos.pageIndex;
+    } catch (_) {}
+    const rawPageLabel = String(d.annotationPageLabel || "").trim();
+    const pageLabel = rawPageLabel || (pageIndex !== null ? String(pageIndex + 1) : "");
+
+    const normHex = parseAnyColorToHex(d.annotationColor || "");
+    const slot = normHex ? matchColorToSlot(normHex, "", slots, softSlot) : null;
+    const libID = rec.libraryID != null ? rec.libraryID : fallbackLibraryID;
+    const annKey = rec.key || d.key || "";
+    const linkUrl =
+      libID != null && annKey
+        ? `obsidian://zotflow?type=open-annotation&libraryID=${encodeURIComponent(String(libID))}&key=${encodeURIComponent(String(annKey))}`
+        : "";
+
+    items.push({
+      line: -1,
+      col: i,
+      kind,
+      text,
+      comment,
+      linkUrl,
+      pageLabel,
+      source: "pdf",
+      hex: slot ? validHex(slot.hex, normHex || "#888888") : normHex || "#888888",
+      slotNum: slot ? slot.num : "custom",
+      slotId: slot ? slot.id : normHex ? `other:${normHex}` : "other:uncolored",
+      slotEmoji: slot ? slot.emoji : "🎨",
+      slotName: slot ? slot.name : normHex || "Uncategorized",
+      slotLabel: slot ? slot.label : normHex ? "Custom Color" : "Uncolored Annotation",
+    });
+  }
+  return items;
+}
+
+function buildDynamicCalloutCSS(settings) {
+  const rules = [];
+  const slots = Array.isArray(settings?.slots) && settings.slots.length ? settings.slots : DEFAULT_SLOTS;
+  const softSlot = settings?.softSlot || DEFAULT_SOFT_SLOT;
+  for (const s of slots) {
+    const hex = validHex(s.hex, "#FFD400");
+    const [r, g, b] = hexToRgb(hex);
+    rules.push(
+      `.callout[data-callout="tnt-${s.num}"] { --callout-color: ${r}, ${g}, ${b}; --callout-icon: lucide-bookmark; border-left: 3px solid ${hex}; }`
+    );
+    if (hex === "#FFFFFF") {
+      rules.push(
+        `.theme-light .callout[data-callout="tnt-${s.num}"] { --callout-color: 100, 108, 120; border-left-color: #646c78; }`
+      );
+    }
+  }
+  const softHex = validHex(softSlot.hex, "#B0B4BC");
+  const [sr, sg, sb] = hexToRgb(softHex);
+  rules.push(
+    `.callout[data-callout="tnt-soft"] { --callout-color: ${sr}, ${sg}, ${sb}; --callout-icon: lucide-file-text; border-left: 3px solid ${softHex}; }`
+  );
+  rules.push(
+    `.callout[data-callout="tnt-custom"] { --callout-color: 148, 163, 184; --callout-icon: lucide-palette; border-left: 3px solid #94a3b8; }`
+  );
+  return rules;
 }
 
 function cleanPronounceText(raw) {
@@ -309,14 +597,20 @@ function cleanPronounceText(raw) {
 }
 
 class TaxonomyDigestModal extends Modal {
-  constructor(app, plugin, noteTitle, items, editor) {
+  constructor(app, plugin, noteTitle, noteItems, editor, opts = {}) {
     super(app);
     this.plugin = plugin;
     this.noteTitle = noteTitle || "Current Note";
-    this.allItems = items || [];
+    this.noteItems = noteItems || [];
+    this.pdfItems = opts.pdfItems || [];
     this.editor = editor || null;
+    this.sourceMode = opts.initialSource || (this.noteItems.length ? "note" : this.pdfItems.length ? "pdf" : "note");
     this.activeSlotId = "all";
     this.query = "";
+  }
+
+  get allItems() {
+    return this.sourceMode === "pdf" ? this.pdfItems : this.noteItems;
   }
 
   onOpen() {
@@ -325,15 +619,18 @@ class TaxonomyDigestModal extends Modal {
     contentEl.addClass("tnt-digest-modal");
     contentEl.createEl("h3", { text: `Taxonomy Digest — ${this.noteTitle}` });
 
-    if (!this.allItems.length) {
+    if (!this.noteItems.length && !this.pdfItems.length) {
       contentEl.createEl("p", {
         cls: "tnt-modal-desc",
-        text: "No semantic color, highlight, or colored underline passages were found in this note yet.",
+        text: "No semantic color, highlight, colored underline passages, or PDF annotations were found.",
       });
       const row = contentEl.createDiv({ cls: "tnt-modal-actions" });
       row.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
       return;
     }
+
+    const sourceWrap =
+      this.noteItems.length && this.pdfItems.length ? contentEl.createDiv({ cls: "tnt-digest-sources" }) : null;
 
     const searchInp = contentEl.createEl("input", {
       type: "search",
@@ -345,35 +642,65 @@ class TaxonomyDigestModal extends Modal {
     const listWrap = contentEl.createDiv({ cls: "tnt-digest-list" });
     const footer = contentEl.createDiv({ cls: "tnt-modal-actions" });
 
-    // Count buckets preserving slot order
-    const counts = new Map();
-    for (const it of this.allItems) {
-      if (!counts.has(it.slotId)) {
-        counts.set(it.slotId, {
-          slotId: it.slotId,
-          emoji: it.slotEmoji,
-          name: it.slotName,
-          label: it.slotLabel,
-          hex: it.hex,
-          count: 0,
-        });
+    const buildCounts = () => {
+      const counts = new Map();
+      for (const it of this.allItems) {
+        if (!counts.has(it.slotId)) {
+          counts.set(it.slotId, {
+            slotId: it.slotId,
+            emoji: it.slotEmoji,
+            name: it.slotName,
+            label: it.slotLabel,
+            hex: it.hex,
+            count: 0,
+          });
+        }
+        counts.get(it.slotId).count++;
       }
-      counts.get(it.slotId).count++;
-    }
+      return counts;
+    };
 
     const getFiltered = () => {
       const q = this.query.trim().toLowerCase();
       return this.allItems.filter((it) => {
         if (this.activeSlotId !== "all" && it.slotId !== this.activeSlotId) return false;
-        if (q && !it.text.toLowerCase().includes(q) && !it.slotName.toLowerCase().includes(q) && !it.slotLabel.toLowerCase().includes(q)) {
+        if (
+          q &&
+          !it.text.toLowerCase().includes(q) &&
+          !(it.comment || "").toLowerCase().includes(q) &&
+          !it.slotName.toLowerCase().includes(q) &&
+          !it.slotLabel.toLowerCase().includes(q)
+        ) {
           return false;
         }
         return true;
       });
     };
 
+    const renderSources = () => {
+      if (!sourceWrap) return;
+      sourceWrap.empty();
+      const mkSrc = (mode, label) => {
+        const b = sourceWrap.createEl("button", {
+          type: "button",
+          cls: "tnt-digest-pill" + (this.sourceMode === mode ? " is-active" : ""),
+          text: label,
+        });
+        b.addEventListener("click", () => {
+          this.sourceMode = mode;
+          this.activeSlotId = "all";
+          renderSources();
+          renderPills();
+          renderList();
+        });
+      };
+      mkSrc("note", `📝 Note Passages (${this.noteItems.length})`);
+      mkSrc("pdf", `📄 PDF Annotations (${this.pdfItems.length})`);
+    };
+
     const renderPills = () => {
       pillWrap.empty();
+      const counts = buildCounts();
       const mkPill = (id, label, title, hex) => {
         const b = pillWrap.createEl("button", {
           type: "button",
@@ -406,17 +733,40 @@ class TaxonomyDigestModal extends Modal {
         row.style.borderLeftColor = it.hex;
         const meta = row.createDiv({ cls: "tnt-digest-meta" });
         meta.createSpan({ cls: "tnt-digest-cat", text: `${it.slotEmoji} ${it.slotName}` });
-        const modeLbl = it.kind === "highlight" ? "Highlight" : it.kind === "underline" ? "Underline" : "Text";
-        meta.createSpan({ cls: "tnt-digest-badge", text: `${modeLbl} · L${it.line + 1}` });
+        const modeLbl =
+          it.kind === "highlight"
+            ? "Highlight"
+            : it.kind === "underline"
+            ? "Underline"
+            : it.kind === "note"
+            ? "Note"
+            : it.kind === "image"
+            ? "Image"
+            : "Text";
+        const locLbl = it.pageLabel
+          ? /^p\./i.test(it.pageLabel)
+            ? it.pageLabel
+            : `p. ${it.pageLabel}`
+          : typeof it.line === "number" && it.line >= 0
+          ? `L${it.line + 1}`
+          : "PDF";
+        meta.createSpan({ cls: "tnt-digest-badge", text: `${modeLbl} · ${locLbl}` });
         row.createDiv({ cls: "tnt-digest-text", text: it.text });
+        if (it.comment) {
+          row.createDiv({ cls: "tnt-digest-comment", text: `Note: ${it.comment}` });
+        }
         row.addEventListener("click", () => {
-          if (this.editor && typeof this.editor.setCursor === "function") {
+          if (it.source !== "pdf" && this.editor && typeof this.editor.setCursor === "function" && it.line >= 0) {
             try {
               this.editor.setCursor({ line: it.line, ch: 0 });
               if (typeof this.editor.scrollIntoView === "function") {
                 this.editor.scrollIntoView({ from: { line: it.line, ch: 0 }, to: { line: it.line, ch: 0 } }, true);
               }
               if (typeof this.editor.focus === "function") this.editor.focus();
+            } catch (_) {}
+          } else if (it.linkUrl) {
+            try {
+              window.open(it.linkUrl);
             } catch (_) {}
           }
           this.close();
@@ -429,11 +779,53 @@ class TaxonomyDigestModal extends Modal {
       renderList();
     });
 
-    const copyBtn = footer.createEl("button", { text: "Copy Grouped Markdown", cls: "mod-cta" });
+    const canInsert = !!(this.editor && typeof this.editor.replaceSelection === "function");
+    const slots = this.plugin?.settings?.slots;
+    const softSlot = this.plugin?.settings?.softSlot;
+
+    if (canInsert) {
+      const insertBoxesBtn = footer.createEl("button", { text: "Insert Colored Summary Boxes", cls: "mod-cta" });
+      insertBoxesBtn.addEventListener("click", () => {
+        const filtered = getFiltered();
+        if (!filtered.length) return;
+        const md = formatDigestMarkdown(filtered, "boxes", slots, softSlot) + "\n\n";
+        this.editor.replaceSelection(md);
+        new Notice(`Inserted ${filtered.length} passage(s) as Colored Summary Boxes.`);
+        this.close();
+      });
+
+      const insertBtn = footer.createEl("button", { text: "Insert Callout at Cursor" });
+      insertBtn.addEventListener("click", () => {
+        const filtered = getFiltered();
+        if (!filtered.length) return;
+        const md = formatDigestMarkdown(filtered, "callout", slots, softSlot) + "\n\n";
+        this.editor.replaceSelection(md);
+        new Notice(`Inserted Taxonomy Digest callout (${filtered.length} passages).`);
+        this.close();
+      });
+    }
+
+    const copyBoxesBtn = footer.createEl("button", {
+      text: "Copy Colored Summary Boxes",
+      cls: canInsert ? "" : "mod-cta",
+    });
+    copyBoxesBtn.addEventListener("click", async () => {
+      const filtered = getFiltered();
+      if (!filtered.length) return;
+      const md = formatDigestMarkdown(filtered, "boxes", slots, softSlot);
+      try {
+        await navigator.clipboard.writeText(md);
+        new Notice(`Copied ${filtered.length} passage(s) as Colored Summary Boxes.`);
+      } catch (e) {
+        new Notice(`Clipboard error: ${e.message || e}`);
+      }
+    });
+
+    const copyBtn = footer.createEl("button", { text: "Copy Grouped Markdown" });
     copyBtn.addEventListener("click", async () => {
       const filtered = getFiltered();
       if (!filtered.length) return;
-      const md = formatDigestMarkdown(filtered, false);
+      const md = formatDigestMarkdown(filtered, "markdown", slots, softSlot);
       try {
         await navigator.clipboard.writeText(md);
         new Notice(`Copied ${filtered.length} coded passage(s) as grouped Markdown.`);
@@ -442,20 +834,9 @@ class TaxonomyDigestModal extends Modal {
       }
     });
 
-    if (this.editor && typeof this.editor.replaceSelection === "function") {
-      const insertBtn = footer.createEl("button", { text: "Insert Callout at Cursor" });
-      insertBtn.addEventListener("click", () => {
-        const filtered = getFiltered();
-        if (!filtered.length) return;
-        const md = formatDigestMarkdown(filtered, true) + "\n\n";
-        this.editor.replaceSelection(md);
-        new Notice(`Inserted Taxonomy Digest callout (${filtered.length} passages).`);
-        this.close();
-      });
-    }
-
     footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
 
+    renderSources();
     renderPills();
     renderList();
   }
@@ -907,6 +1288,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       `mark.hl-default { background-color: transparent; color: ${validHex(this.settings.softSlot.hex, "#B0B4BC")}; padding: 0; }`
     );
 
+    // Dynamic slot-indexed callout styles (> [!tnt-1] .. [!tnt-9], [!tnt-soft], [!tnt-custom])
+    for (const rule of buildDynamicCalloutCSS(this.settings)) {
+      rules.push(rule);
+    }
+
     if (this.settings.softProseEnabled) {
       const prose = validHex(this.settings.softProseColor, "#B0B4BC");
       const bold = validHex(this.settings.softProseBoldColor, "");
@@ -1042,21 +1428,158 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     new Notice(`Taxonomy palette mode: ${label}`, 1500);
   }
 
-  openTaxonomyDigest(editor) {
+  async readZotFlowPdfAnnotations({ libraryID, attachmentKey, parentKey } = {}) {
+    const libNum = Number(libraryID);
+    const attKey = String(attachmentKey || "").trim();
+    const parKey = String(parentKey || "").trim();
+    if (!Number.isFinite(libNum) || (!attKey && !parKey) || typeof indexedDB === "undefined") {
+      return [];
+    }
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases();
+        if (!Array.isArray(dbs) || !dbs.some((d) => d && d.name === ZF_IDB_NAME)) {
+          return [];
+        }
+      }
+    } catch (_) {}
+
+    return await new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open(ZF_IDB_NAME);
+      } catch (_) {
+        resolve([]);
+        return;
+      }
+      req.onupgradeneeded = (ev) => {
+        try {
+          ev.target.transaction.abort();
+        } catch (_) {}
+      };
+      req.onerror = () => resolve([]);
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = (val) => {
+          try {
+            db.close();
+          } catch (_) {}
+          resolve(val);
+        };
+        try {
+          if (!db.objectStoreNames.contains("items")) {
+            done([]);
+            return;
+          }
+          const tx = db.transaction(["items"], "readonly");
+          const store = tx.objectStore("items");
+          const reqToPromise = (r) =>
+            new Promise((res) => {
+              r.onsuccess = () => res(r.result || []);
+              r.onerror = () => res([]);
+            });
+
+          const getChildrenByType = async (pKey, itemType) => {
+            try {
+              if (store.indexNames.contains("[libraryID+parentItem+itemType+trashed]")) {
+                return await reqToPromise(
+                  store.index("[libraryID+parentItem+itemType+trashed]").getAll([libNum, pKey, itemType, 0])
+                );
+              }
+            } catch (_) {}
+            const all = await reqToPromise(store.getAll());
+            return all.filter(
+              (x) =>
+                x &&
+                Number(x.libraryID) === libNum &&
+                x.parentItem === pKey &&
+                x.itemType === itemType &&
+                !x.trashed
+            );
+          };
+
+          (async () => {
+            let rawAnns = [];
+            if (attKey) {
+              rawAnns = await getChildrenByType(attKey, "annotation");
+            } else {
+              let atts = await getChildrenByType(parKey, "attachment");
+              if (!atts.length) {
+                const selfRec = await new Promise((res) => {
+                  const g = store.get([libNum, parKey]);
+                  g.onsuccess = () => res(g.result || null);
+                  g.onerror = () => res(null);
+                });
+                if (selfRec && selfRec.itemType === "attachment" && !selfRec.trashed) atts = [selfRec];
+              }
+              const pdfAtts = atts.filter((a) => {
+                const ct = String(a.raw?.data?.contentType || "").toLowerCase();
+                const fn = String(a.raw?.data?.filename || a.raw?.data?.title || "");
+                return ct === "application/pdf" || /\.pdf$/i.test(fn);
+              });
+              for (const att of pdfAtts) {
+                const childAnns = await getChildrenByType(att.key, "annotation");
+                rawAnns.push(...childAnns);
+              }
+            }
+            done(rawAnns);
+          })().catch(() => done([]));
+        } catch (_) {
+          done([]);
+        }
+      };
+    });
+  }
+
+  async openTaxonomyDigest(editor) {
     const ed = editor || this.getActiveEditorAnyView();
     const leafView = this.app.workspace.activeLeaf?.view;
+    const viewType = leafView?.getViewType?.();
+
+    if (viewType === ZF_READER_VIEW) {
+      const st = typeof leafView.getState === "function" ? leafView.getState() : leafView.readerState;
+      const libraryID = Number(st?.libraryID || leafView.attachmentItem?.libraryID);
+      const attachmentKey = String(st?.itemKey || leafView.attachmentItem?.key || "").trim();
+      const title =
+        (typeof leafView.getDisplayText === "function" && leafView.getDisplayText()) || "PDF Annotations";
+      const rawAnns = await this.readZotFlowPdfAnnotations({ libraryID, attachmentKey });
+      const pdfItems = extractZotFlowAnnotationsToItems(
+        rawAnns,
+        this.settings.slots,
+        this.settings.softSlot,
+        libraryID
+      );
+      new TaxonomyDigestModal(this.app, this, title, [], null, { pdfItems, initialSource: "pdf" }).open();
+      return;
+    }
+
     let content = "";
     let title = "Current Note";
     if (ed && typeof ed.getValue === "function") {
       content = ed.getValue();
     } else if (leafView?.data && typeof leafView.data === "string") {
       content = leafView.data;
+    } else if (leafView?.file && this.app.vault?.cachedRead) {
+      try {
+        content = await this.app.vault.cachedRead(leafView.file);
+      } catch (_) {}
     }
     if (leafView?.file?.basename) title = leafView.file.basename;
     else if (leafView?.getDisplayText) title = leafView.getDisplayText();
 
-    const items = extractCodedPassages(content, this.settings.slots, this.settings.softSlot);
-    new TaxonomyDigestModal(this.app, this, title, items, ed).open();
+    const noteItems = extractCodedPassages(content, this.settings.slots, this.settings.softSlot);
+
+    let pdfItems = [];
+    const fm = leafView?.file ? this.app.metadataCache?.getFileCache?.(leafView.file)?.frontmatter : null;
+    const zKey = fm && typeof fm["zotero-key"] === "string" ? fm["zotero-key"].trim() : "";
+    const libId = fm && fm["library-id"] != null ? Number(fm["library-id"]) : NaN;
+    if (zKey && Number.isFinite(libId)) {
+      const rawAnns = await this.readZotFlowPdfAnnotations({ libraryID: libId, parentKey: zKey });
+      pdfItems = extractZotFlowAnnotationsToItems(rawAnns, this.settings.slots, this.settings.softSlot, libId);
+    }
+
+    const initialSource = !noteItems.length && pdfItems.length ? "pdf" : "note";
+    new TaxonomyDigestModal(this.app, this, title, noteItems, ed, { pdfItems, initialSource }).open();
   }
 
   insertPaletteLegend(editor) {
@@ -1204,7 +1727,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     this.addCommand({
       id: "taxonomy-extract-digest",
-      name: "Taxonomy: 📊 Extract & Filter Coded Passages in Current Note",
+      name: "Taxonomy: 📊 Extract & Filter Coded Passages (Note / PDF)",
       callback: () => this.openTaxonomyDigest(null),
     });
 
@@ -1934,4 +2457,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice(`🔇 Audio unavailable for "${clean}"`);
     }
   }
+};
+
+module.exports._helpers = {
+  matchColorToSlot,
+  extractCodedPassages,
+  formatDigestMarkdown,
+  extractZotFlowAnnotationsToItems,
+  buildDynamicCalloutCSS,
 };

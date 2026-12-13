@@ -350,3 +350,18 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
   line-height: 1.4;
   color: var(--text-normal);
 }
+
+.tnt-digest-modal .tnt-digest-comment {
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--background-modifier-border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.tnt-digest-modal .tnt-digest-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
