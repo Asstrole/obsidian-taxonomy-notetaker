@@ -262,6 +262,45 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.equal(triageHandoffArg.citekey, "doe2026");
       assert.equal(triageHandoffArg.groups.length, 2);
 
+      // v1.5.0: Shareable Taxonomy Codebook (.md) export + universal .md / Methodology Pack / Legend Table / JSON import
+      const codebookMd = plugin.exportTaxonomyCodebookMarkdown("Lab Codebook");
+      assert.ok(codebookMd.includes("tpt_schema: tnt-palette-v1"));
+      assert.ok(codebookMd.includes("```json tnt-palette-v1"));
+      assert.ok(codebookMd.includes("#112233"));
+
+      const parsedCb = h.parseSharedTaxonomyInput(codebookMd);
+      assert.equal(parsedCb.sourceKind, "codebook-md");
+      assert.equal(parsedCb.slotCount, 10);
+      assert.equal(parsedCb.payload.slots["1"].hex, "#112233");
+
+      const packMd = [
+        "# Research Methodology Pack",
+        "```json tpt-methodology-pack-v1",
+        JSON.stringify({ version: 1, palette: { version: 1, slots: { "1": { hex: "#AABBCC", name: "PackOne", label: "From Pack", enabled: true } } }, objectives: [] }),
+        "```",
+      ].join("\n");
+      const parsedPack = h.parseSharedTaxonomyInput(packMd);
+      assert.equal(parsedPack.sourceKind, "methodology-pack");
+      assert.equal(parsedPack.payload.slots["1"].name, "PackOne");
+
+      // Plain Markdown Legend Table without JSON block
+      const plainTable = [
+        "| Shortcut | Swatch | Category | Semantic Meaning |",
+        "|---|---|---|---|",
+        '| `Alt+1` | <span style="color: #FACC15">🟡 **Claims**</span> | `#FACC15` | Core claims |',
+        '| `Alt+4` | <span style="color: #22C55E">🟢 **Data**</span> | `#22C55E` | Empirical evidence |',
+      ].join("\n");
+      const parsedTable = h.parseSharedTaxonomyInput(plainTable);
+      assert.equal(parsedTable.sourceKind, "markdown-table");
+      assert.equal(parsedTable.slotCount, 2);
+      assert.equal(parsedTable.payload.slots["1"].hex, "#FACC15");
+      assert.equal(parsedTable.payload.slots["4"].label, "Empirical evidence");
+
+      const impRes = await plugin.importSharedTaxonomyText(packMd);
+      assert.equal(impRes.sourceKind, "methodology-pack");
+      assert.equal(plugin.settings.slots[0].hex, "#AABBCC");
+      assert.equal(plugin.settings.slots[0].name, "PackOne");
+
       plugin.onunload();
     } finally {
       Module._load = origLoad;

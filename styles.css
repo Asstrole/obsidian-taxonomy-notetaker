@@ -374,3 +374,25 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
   gap: 6px;
   margin-bottom: 8px;
 }
+
+.tnt-import-preview {
+  margin-top: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: var(--font-ui-smaller);
+}
+
+.tnt-import-preview-head {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.tnt-import-preview-list {
+  margin: 0 0 0 16px;
+  padding: 0;
+}

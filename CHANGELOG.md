@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 — 2026-12-14
+
+- **Shareable Markdown Taxonomy Codebook Export (`.md`):** Added **`📄 Save Codebook (.md)`** and **`📋 Copy Codebook (.md)`** in Settings and the Command Palette (`Taxonomy: 📄 Save Shareable Taxonomy Codebook (.md)`). Exports a clean, human-readable Markdown palette table (with live swatch colors, shortcuts, names, semantic meanings, and visibility status) paired with a collapsible machine-readable `tnt-palette-v1` JSON block for 1-click sharing with colleagues or archiving in research appendices.
+- **Universal Shared Taxonomy Import (`.md` / Methodology Pack / Legend Table / JSON) with Live Preview:** Upgraded `PaletteImportModal` to **`📂 Import Shared Taxonomy (.md / Pack / JSON)…`** with a built-in **`📄 Pick Vault .md Note…`** selector and live parsed-slot preview before overwriting your active palette. Accepts Taxonomy Codebook `.md` notes, Full Research Methodology Packs / Batch Triage Reports from `Taxonomy PDF Triage 1.6.0+`, plain Markdown legend tables (even without JSON), or raw Palette JSON.
+
 ## 1.4.0 — 2026-12-13
 
 - **Per-Color Include/Exclude Checkmarks (`Show` Column for `1..9` + Soft Gray):** Uncheck any color in Settings → *Semantic color palette* to omit it from the floating selection bar, editor right-click submenus (`🎨 Text Color`, `🖍️ Highlight`, `🖊️ Underline`), and *Insert Semantic Palette Legend Table* — ideal for focused 3–4 color workflows. Existing colored passages in notes remain fully recognized in **Taxonomy Digest**, and Palette JSON export/import preserves `enabled` flags (100% backwards-compatible with v1 JSON).

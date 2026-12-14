@@ -14,7 +14,7 @@
  */
 "use strict";
 
-const { Plugin, Notice, PluginSettingTab, Setting, Modal, requestUrl } = require("obsidian");
+const { Plugin, Notice, PluginSettingTab, Setting, Modal, FuzzySuggestModal, TFile, normalizePath, requestUrl } = require("obsidian");
 
 const STYLE_ID = "tnt-obsidian-dynamic-style";
 const ZF_NOTE_VIEW = "zotflow-note-editor-view";
@@ -1257,6 +1257,199 @@ class TaxonomyDigestModal extends Modal {
   }
 }
 
+function formatTaxonomyCodebookMD(payload, slots, softSlot, { title = "Semantic Highlighting Taxonomy Codebook" } = {}) {
+  const dateISO = new Date().toISOString().slice(0, 10);
+  const slotList = Array.isArray(slots) ? slots : DEFAULT_SLOTS;
+  const soft = softSlot || DEFAULT_SOFT_SLOT;
+  const escCell = (s) => String(s || "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+  const lines = [
+    "---",
+    "tpt_schema: tnt-palette-v1",
+    `exported: ${dateISO}`,
+    "---",
+    `# 🎨 ${title}`,
+    "",
+    "> Share this codebook with colleagues or import it directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian & Zotero).",
+    "",
+    "| Slot | Shortcut | Swatch | Color | Name | Semantic Meaning | Shown |",
+    "|---|---|---|---|---|---|---|",
+  ];
+  for (const s of slotList) {
+    const hex = validHex(s.hex, "#FFD400");
+    lines.push(
+      `| ${s.num} | \`Alt+${s.num}\` | <span style="color: ${hex}">${s.emoji || "🎨"} **${escCell(s.name)}**</span> | \`${hex}\` | ${escCell(s.name)} | ${escCell(s.label)} | ${s.enabled !== false ? "Yes" : "Hidden"} |`
+    );
+  }
+  const softHex = validHex(soft.hex, "#B0B4BC");
+  lines.push(
+    `| soft | \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji || "🩶"} **${escCell(soft.name)}**</span> | \`${softHex}\` | ${escCell(soft.name)} | ${escCell(soft.label)} | ${soft.enabled !== false ? "Yes" : "Hidden"} |`
+  );
+  lines.push(
+    "",
+    "<details>",
+    "<summary>📦 Machine-Readable Taxonomy Palette (tnt-palette-v1 — click to inspect)</summary>",
+    "",
+    "```json tnt-palette-v1",
+    JSON.stringify(payload, null, 2),
+    "```",
+    "",
+    "</details>",
+    ""
+  );
+  return lines.join("\n");
+}
+
+function decodeBasicHtmlEntities(s) {
+  return String(s || "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function parseSharedTaxonomyInput(rawText) {
+  const raw = String(rawText || "").trim();
+  if (!raw) throw new Error("Input is empty.");
+
+  const tryParseJson = (txt) => {
+    try {
+      return JSON.parse(String(txt || "").trim());
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const finalize = (obj, sourceKind) => {
+    if (!obj || typeof obj !== "object") return null;
+    const palObj = obj.palette && typeof obj.palette === "object" && obj.palette.slots ? obj.palette : obj;
+    if (!palObj || typeof palObj.slots !== "object") return null;
+    const previewLines = [];
+    let slotCount = 0;
+    for (const k of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "soft"]) {
+      const s = palObj.slots[k];
+      if (s && typeof s === "object") {
+        slotCount++;
+        const hex = validHex(s.hex, "#FFD400");
+        const shown = s.enabled === false ? " [hidden]" : "";
+        previewLines.push(`Slot ${k}: ${hex} · ${s.name || "(unnamed)"} — ${s.label || "(no meaning)"}${shown}`);
+      }
+    }
+    if (!slotCount) return null;
+    return { sourceKind, payload: palObj, slotCount, previewLines };
+  };
+
+  // 1. Direct JSON
+  if (raw.startsWith("{")) {
+    const direct = finalize(tryParseJson(raw), "json");
+    if (direct) return direct;
+  }
+
+  // 2. Tagged fenced JSON blocks (tnt-palette-v1 or tpt-methodology-pack-v1)
+  const fenceRe = /```(?:json)?\s*([a-z0-9_-]*)\s*\r?\n([\s\S]*?)```/gi;
+  let fm;
+  while ((fm = fenceRe.exec(raw)) !== null) {
+    const tag = String(fm[1] || "").toLowerCase();
+    const parsed = tryParseJson(fm[2]);
+    if (!parsed) continue;
+    const res = finalize(parsed, tag === "tpt-methodology-pack-v1" ? "methodology-pack" : "codebook-md");
+    if (res) return res;
+  }
+
+  // 3. HTML <pre><code> blocks (from Zotero Notes / Batch Reports)
+  const htmlCodeRe = /<code[^>]*>([\s\S]*?)<\/code>/gi;
+  let hm;
+  while ((hm = htmlCodeRe.exec(raw)) !== null) {
+    const inner = decodeBasicHtmlEntities(hm[1].replace(/<[^>]+>/g, ""));
+    if (!inner.includes("{")) continue;
+    const parsed = tryParseJson(inner);
+    if (!parsed) continue;
+    const res = finalize(parsed, parsed.palette ? "methodology-pack-html" : "codebook-html");
+    if (res) return res;
+  }
+
+  // 4. Plain Markdown Legend Table fallback (supports both Codebook tables and Insert Semantic Palette Legend tables)
+  const slots = {};
+  const lines = raw.split(/\r?\n/);
+  let autoIdx = 1;
+  for (const line of lines) {
+    if (!/^\s*\|/.test(line) || /^\s*\|\s*[-:]+/.test(line)) continue;
+    const cells = line
+      .replace(/^\s*\|/, "")
+      .replace(/\|\s*$/, "")
+      .split("|")
+      .map((c) => c.trim());
+    if (cells.length < 3) continue;
+    const hexMatch = line.match(/#[0-9a-f]{6}/i);
+    if (!hexMatch) continue;
+    const hex = hexMatch[0].toUpperCase();
+    const joinedFirst = cells.slice(0, 2).join(" ");
+    let slotKey = "";
+    if (/alt\+shift\+8|\bsoft\b/i.test(joinedFirst)) slotKey = "soft";
+    else {
+      const mNum = /(?:^|\bAlt\+)([1-9])\b/i.exec(cells[0]) || /(?:^|\bAlt\+)([1-9])\b/i.exec(cells[1]);
+      if (mNum) slotKey = mNum[1];
+    }
+    if (!slotKey) {
+      if (autoIdx <= 9) slotKey = String(autoIdx++);
+      else continue;
+    }
+
+    const cleanCell = (c) =>
+      String(c || "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/[*`]/g, "")
+        .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+/u, "")
+        .trim();
+
+    let name = "";
+    let label = "";
+    let enabled = true;
+    if (cells.length >= 6) {
+      name = cleanCell(cells[4]) || cleanCell(cells[2]);
+      label = cleanCell(cells[5]);
+      if (cells[6] && /hidden|no|false/i.test(cells[6])) enabled = false;
+    } else if (cells.length >= 4) {
+      name = cleanCell(cells[1]);
+      label = cleanCell(cells[3]);
+    } else {
+      name = cleanCell(cells[1]);
+      label = cleanCell(cells[2]);
+    }
+    slots[slotKey] = {
+      hex,
+      name: name || (slotKey === "soft" ? "Default Soft Gray" : `Slot ${slotKey}`),
+      label,
+      enabled,
+    };
+  }
+  const tableRes = finalize({ version: 1, slots }, "markdown-table");
+  if (tableRes) return tableRes;
+
+  throw new Error("Could not find a valid Taxonomy Palette JSON, Codebook Markdown, Methodology Pack, or Legend Table.");
+}
+
+const BaseSuggestModal = FuzzySuggestModal || Modal;
+class CodebookNotePickerModal extends BaseSuggestModal {
+  constructor(app, files, onChoose) {
+    super(app);
+    this.files = files;
+    this.onChoose = onChoose;
+    if (typeof this.setPlaceholder === "function") {
+      this.setPlaceholder("Pick a Taxonomy Codebook, Methodology Pack, or Legend Markdown note…");
+    }
+  }
+  getItems() {
+    return this.files;
+  }
+  getItemText(file) {
+    return file.path;
+  }
+  onChooseItem(file) {
+    this.onChoose(file);
+  }
+}
+
 class PaletteImportModal extends Modal {
   constructor(app, plugin, onImported) {
     super(app);
@@ -1267,26 +1460,78 @@ class PaletteImportModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: "Import Taxonomy Palette JSON" });
+    contentEl.createEl("h3", { text: "📂 Import Shared Taxonomy (.md / Pack / JSON)" });
     contentEl.createEl("p", {
       cls: "tnt-modal-desc",
-      text: "Paste a Taxonomy Note-Taker palette JSON object exported from Obsidian or Zotero.",
+      text: "Import a Taxonomy Codebook (.md), Full Research Methodology Pack (.md), Batch Triage Report, plain Markdown Legend Table, or Palette JSON. Preview updates live before applying.",
     });
+
+    const pickRow = contentEl.createDiv({ cls: "tnt-modal-actions" });
+    const pickBtn = pickRow.createEl("button", { text: "📄 Pick Vault .md Note…" });
     const ta = contentEl.createEl("textarea", { cls: "tnt-import-textarea" });
-    ta.placeholder = '{ "version": 1, "slots": { "1": { "hex": "#FFD400", "name": "Yellow", "label": "..." } } }';
+    ta.placeholder = "Paste Taxonomy Codebook Markdown, Methodology Pack, Legend Table, or Palette JSON — or pick a vault .md note above…";
+
+    const previewEl = contentEl.createDiv({ cls: "tnt-import-preview" });
     const row = contentEl.createDiv({ cls: "tnt-modal-actions" });
     const cancelBtn = row.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.close());
-    const importBtn = row.createEl("button", { text: "Import Palette", cls: "mod-cta" });
+    const importBtn = row.createEl("button", { text: "Apply Imported Taxonomy", cls: "mod-cta" });
+    importBtn.disabled = true;
+
+    let lastParsed = null;
+    const updatePreview = () => {
+      previewEl.empty();
+      const raw = ta.value.trim();
+      if (!raw) {
+        lastParsed = null;
+        importBtn.disabled = true;
+        previewEl.createSpan({ cls: "tnt-modal-desc", text: "Waiting for input…" });
+        return;
+      }
+      try {
+        lastParsed = parseSharedTaxonomyInput(raw);
+        importBtn.disabled = false;
+        previewEl.createDiv({
+          cls: "tnt-import-preview-head",
+          text: `✅ Parsed ${lastParsed.slotCount} color slot(s) from ${lastParsed.sourceKind}:`,
+        });
+        const ul = previewEl.createEl("ul", { cls: "tnt-import-preview-list" });
+        for (const line of lastParsed.previewLines) {
+          ul.createEl("li", { text: line });
+        }
+      } catch (e) {
+        lastParsed = null;
+        importBtn.disabled = true;
+        previewEl.createSpan({ cls: "tnt-modal-desc", text: `⚠️ ${e.message || e}` });
+      }
+    };
+
+    pickBtn.addEventListener("click", () => {
+      const files = (this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [])
+        .filter((f) => !f.path.endsWith(".excalidraw.md"))
+        .sort((a, b) => {
+          const sa = /codebook|taxonomy|methodology|palette|triage report/i.test(a.basename) ? 0 : 1;
+          const sb = /codebook|taxonomy|methodology|palette|triage report/i.test(b.basename) ? 0 : 1;
+          return sa - sb || a.path.localeCompare(b.path);
+        });
+      new CodebookNotePickerModal(this.app, files, async (file) => {
+        ta.value = await this.app.vault.cachedRead(file);
+        updatePreview();
+      }).open();
+    });
+
+    ta.addEventListener("input", updatePreview);
+    updatePreview();
+
     importBtn.addEventListener("click", async () => {
       try {
-        const parsed = JSON.parse(ta.value.trim());
-        await this.plugin.applyImportedPalette(parsed);
-        new Notice("Taxonomy palette imported.");
+        const res = lastParsed || parseSharedTaxonomyInput(ta.value);
+        await this.plugin.applyImportedPalette(res.payload);
+        new Notice(`Imported ${res.slotCount} taxonomy color slot(s) (${res.sourceKind}).`);
         if (this.onImported) this.onImported();
         this.close();
       } catch (e) {
-        new Notice(`Invalid palette JSON: ${e.message || e}`);
+        new Notice(`Import failed: ${e.message || e}`);
       }
     });
   }
@@ -1575,14 +1820,24 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
-    // ── 4. Palette sync / reset ─────────────────────────────────────────────
-    new Setting(containerEl).setName("Palette backup, sync & reset").setHeading();
+    // ── 4. Palette codebook, sync & reset ───────────────────────────────────
+    new Setting(containerEl).setName("Shareable codebook, sync & reset").setHeading();
 
     new Setting(containerEl)
-      .setName("Export / Import palette JSON")
-      .setDesc("Copy your palette configuration as JSON or paste a saved JSON preset to keep vaults and devices in sync.")
+      .setName("Export / Import Taxonomy Codebook (.md) or Palette JSON")
+      .setDesc("Save a shareable, reloadable Markdown Taxonomy Codebook (human-readable table + tnt-palette-v1 block), copy Markdown/JSON, or import from any shared Codebook .md, Methodology Pack, Triage Report, Legend Table, or JSON.")
       .addButton((btn) =>
-        btn.setButtonText("Copy Palette JSON").onClick(async () => {
+        btn.setButtonText("📄 Save Codebook (.md)").onClick(async () => {
+          await this.plugin.saveTaxonomyCodebookToVault();
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("📋 Copy Codebook (.md)").onClick(async () => {
+          await this.plugin.copyTaxonomyCodebookMarkdown();
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Copy JSON").onClick(async () => {
           const payload = this.plugin.exportPaletteJSON();
           try {
             await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
@@ -1593,7 +1848,7 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       )
       .addButton((btn) =>
-        btn.setButtonText("Import JSON…").onClick(() => {
+        btn.setButtonText("📂 Import (.md / Pack / JSON)…").onClick(() => {
           new PaletteImportModal(this.app, this.plugin, () => this.display()).open();
         })
       )
@@ -1708,6 +1963,50 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       underlineThickness: this.settings.underlineThickness || "2px",
       slots,
     };
+  }
+
+  exportTaxonomyCodebookMarkdown(title = "Semantic Highlighting Taxonomy Codebook") {
+    return formatTaxonomyCodebookMD(
+      this.exportPaletteJSON(),
+      this.settings.slots,
+      this.settings.softSlot,
+      { title }
+    );
+  }
+
+  async copyTaxonomyCodebookMarkdown() {
+    const md = this.exportTaxonomyCodebookMarkdown();
+    try {
+      await navigator.clipboard.writeText(md);
+      new Notice("Copied Taxonomy Codebook Markdown to clipboard.");
+    } catch (e) {
+      new Notice(`Clipboard error: ${e.message || e}`);
+    }
+    return md;
+  }
+
+  async saveTaxonomyCodebookToVault(filename = "Taxonomy Codebook.md") {
+    const md = this.exportTaxonomyCodebookMarkdown();
+    const norm = typeof normalizePath === "function" ? normalizePath(filename) : filename;
+    const existing = this.app.vault.getAbstractFileByPath(norm);
+    let file;
+    if (existing && (typeof TFile === "undefined" || existing instanceof TFile)) {
+      await this.app.vault.modify(existing, md);
+      file = existing;
+    } else {
+      file = await this.app.vault.create(norm, md);
+    }
+    if (file && this.app.workspace?.openLinkText) {
+      await this.app.workspace.openLinkText(file.path, "", true);
+    }
+    new Notice(`Saved shareable Taxonomy Codebook: ${file?.path || norm}`);
+    return file;
+  }
+
+  async importSharedTaxonomyText(rawText) {
+    const parsed = parseSharedTaxonomyInput(rawText);
+    await this.applyImportedPalette(parsed.payload);
+    return parsed;
   }
 
   async applyImportedPalette(obj) {
@@ -2507,6 +2806,24 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "taxonomy-export-codebook-md",
+      name: "Taxonomy: 📄 Save Shareable Taxonomy Codebook (.md)",
+      callback: () => this.saveTaxonomyCodebookToVault(),
+    });
+
+    this.addCommand({
+      id: "taxonomy-copy-codebook-md",
+      name: "Taxonomy: 📋 Copy Taxonomy Codebook Markdown",
+      callback: () => this.copyTaxonomyCodebookMarkdown(),
+    });
+
+    this.addCommand({
+      id: "taxonomy-import-shared",
+      name: "Taxonomy: 📂 Import Shared Taxonomy (.md / Pack / JSON)…",
+      callback: () => new PaletteImportModal(this.app, this, null).open(),
+    });
+
+    this.addCommand({
       id: "taxonomy-pronounce-selection",
       name: "🔊 Pronounce Selected Word / Phrase (Studio Audio)",
       callback: () => {
@@ -3263,4 +3580,6 @@ module.exports._helpers = {
   computeFloatingBarLayout,
   convertDigestItemsToVisualBookGroups,
   buildStandaloneExcalidrawBento,
+  formatTaxonomyCodebookMD,
+  parseSharedTaxonomyInput,
 };
