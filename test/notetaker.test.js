@@ -301,6 +301,34 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.equal(plugin.settings.slots[0].hex, "#AABBCC");
       assert.equal(plugin.settings.slots[0].name, "PackOne");
 
+      // v1.6.0: Below-selection AI Zing bridge, layered Digest deduplication, cross-code preservation & lossless AI strip
+      assert.equal(plugin.getTriageBridge(), null, "bridge stays null when Triage lacks autoHighlightMarkdownSelection");
+      mockApp.plugins.plugins["taxonomy-pdf-triage"].autoHighlightMarkdownSelection = async () => ({ appliedCount: 1, text: "" });
+      assert.ok(plugin.getTriageBridge(), "bridge unlocks automatically when Triage >= 1.8.0 is installed");
+
+      // Reset slot 1 back to yellow for layered Digest checks
+      plugin.settings.slots[0].hex = "#FFD400";
+      plugin.settings.slots[0].mark = "hl-yellow";
+      const layeredSample =
+        '<mark class="hl-yellow" data-tnt-ai="1" title="[AI] Yellow: Core thesis"><u style="text-decoration-color: #FFD400" data-tnt-ai="1">calibrated trust</u></mark> and ' +
+        '<mark class="hl-green" data-tnt-ai="1" title="[AI] Green + Blue: Empirical concept"><u style="text-decoration-color: #2EA8E5" data-tnt-ai="1">dual-route finding</u></mark> plus ' +
+        '<mark class="hl-yellow">manual note</mark>.';
+      const layeredDigest = h.extractCodedPassages(layeredSample, plugin.settings.slots, plugin.settings.softSlot);
+      const yellowHits = layeredDigest.filter((it) => it.text === "calibrated trust");
+      assert.equal(yellowHits.length, 1, "Same-color layered highlight+underline must deduplicate to 1 Digest entry");
+      assert.equal(yellowHits[0].comment, "[AI] Yellow: Core thesis", "AI hover rationale title must surface as Digest comment");
+      const crossHits = layeredDigest.filter((it) => it.text === "dual-route finding");
+      assert.equal(crossHits.length, 2, "Cross-category dual-coded span must appear under both Green and Blue slots");
+
+      assert.equal(plugin.hasAiMarkup(layeredSample), true);
+      const strippedAi = plugin.stripAiMarkup(layeredSample);
+      assert.equal(
+        strippedAi,
+        'calibrated trust and dual-route finding plus <mark class="hl-yellow">manual note</mark>.',
+        "stripAiMarkup must unwrap nested AI tags cleanly while preserving manual highlights"
+      );
+      assert.equal(plugin.hasAiMarkup(strippedAi), false);
+
       plugin.onunload();
     } finally {
       Module._load = origLoad;

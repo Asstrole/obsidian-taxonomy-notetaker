@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0 — 2026-12-15
+
+- **Frosted-Glass Below-Selection AI Semantic Highlighting ("Zing!") Strip (Passive Bridge to `Taxonomy PDF Triage ≥ 1.8.0`, Zero Hard Dependency):**
+  - Selecting a sentence or paragraph (`≥ 60` chars, configurable) cleanly surfaces a compact, frosted-glass **AI Zing Strip** *below* the selection — leaving your above-selection manual palette completely uncluttered!
+  - **Configurable Display Mode:** Choose **Full Zing bar** (1 click to Zing, zero hover required — default), **Compact `✨ AI Zing ▾` pill** (expands on click or hover), or **Off** (right-click & Command Palette only).
+  - **4 Styling Recipes + Dual Layered Modes:** Cycle live between **`✨ Layered`** (Highlight + bright matching anchor underline, or 1-click toggle to **`⇄ Cross-Code`** for contrasting secondary-category underlines), **`🖍️ Highlight`**, **`🎨 Text`**, and **`🖊️ Underline`**, plus **`Sparse` / `Balanced` / `Thorough`** density control (preventing rainbow walls of color) and invisible HTML `title="[AI] ..."` hover rationales.
+  - **Tactile Feedback & Instant Undo:** Morphs into a live progress pill (`✨ Coding N words… [Cancel]`) and resolves to a sleek emerald Result Toast (`✅ N spans (1.4s)`) with 1-click **`↩ Undo`**, **`Try Sparse`**, and **`⇄ Cross-Code / == Same-Color`** refinement buttons — plus **`🧹 AI`** surgical stripping that removes ONLY `data-tnt-ai="1"` highlights while keeping all manual highlights untouched.
+- **Smart Layered Digest Parsing:** `extractCodedPassages()` now deduplicates same-color layered highlight + underline anchors cleanly, preserves cross-category dual-coded entries under both categories, and surfaces embedded AI hover rationales (`title="[AI] …"`) as Digest comments.
+
 ## 1.5.0 — 2026-12-14
 
 - **Shareable Markdown Taxonomy Codebook Export (`.md`):** Added **`📄 Save Codebook (.md)`** and **`📋 Copy Codebook (.md)`** in Settings and the Command Palette (`Taxonomy: 📄 Save Shareable Taxonomy Codebook (.md)`). Exports a clean, human-readable Markdown palette table (with live swatch colors, shortcuts, names, semantic meanings, and visibility status) paired with a collapsible machine-readable `tnt-palette-v1` JSON block for 1-click sharing with colleagues or archiving in research appendices.

@@ -396,3 +396,114 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
   margin: 0 0 0 16px;
   padding: 0;
 }
+
+/* 5. Below-Selection Frosted-Glass AI Semantic Highlighting ("Zing") Strip */
+.tnt-ai-bar {
+  position: fixed;
+  z-index: 9998;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.tnt-ai-bar.is-running {
+  border-color: rgba(56, 189, 248, 0.72);
+  padding: 5px 10px;
+}
+
+.tnt-ai-bar.is-done {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(16, 46, 38, 0.94);
+  color: #dcfce7;
+}
+
+.tnt-ai-bar.is-done .tnt-ai-chip {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(134, 239, 172, 0.42);
+  color: #ecfdf5;
+}
+
+.tnt-ai-bar.is-done .tnt-ai-chip:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(134, 239, 172, 0.72);
+}
+
+.tnt-ai-zing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.78);
+  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+  color: #06131f;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tnt-ai-zing-btn:hover {
+  background: linear-gradient(135deg, #38bdf8, #7dd3fc);
+}
+
+.tnt-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  height: 23px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tnt-ai-chip:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: var(--background-modifier-hover);
+}
+
+.tnt-ai-chip.is-cross {
+  border-color: rgba(192, 132, 252, 0.62);
+  background: rgba(153, 86, 190, 0.18);
+}
+
+.tnt-ai-chip.tnt-ai-clear {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--text-error);
+}
+
+.tnt-ai-status-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.tnt-ai-dismiss {
+  padding: 0 5px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.tnt-ai-dismiss:hover {
+  opacity: 1;
+}

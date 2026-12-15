@@ -82,6 +82,14 @@ const DEFAULT_SETTINGS = {
   showPronounce: true,
   pronunciationAccent: "us", // "us" | "gb"
   showContextMenu: true,
+
+  // Below-selection AI Semantic Highlighting ("Zing") bar (unlocked passively when Taxonomy PDF Triage >= 1.8.0 is installed)
+  aiBarMode: "full", // "full" | "pill" | "off"
+  aiBarMinChars: 60,
+  aiDefaultStyle: "layered", // "layered" | "highlight" | "text" | "underline"
+  aiLayeredMode: "same-color", // "same-color" | "cross-code"
+  aiDefaultDensity: "balanced", // "sparse" | "balanced" | "thorough"
+  aiIncludeTooltips: true,
 };
 
 function getEnabledModesFromSettings(settings) {
@@ -668,15 +676,25 @@ function extractCodedPassages(markdownText, slots, softSlot) {
 
         const slot = matchColorToSlot(hex, markClass, slots, softSlot);
         const slotId = slot ? slot.id : `other:${hex}`;
-        const dedupKey = `${slotId}|${pat.kind}|${text}|${linkInfo.linkUrl}`;
+        // Deduplicate same-color layered highlight + underline on identical text while preserving cross-category dual-coding
+        const dedupKey = `${slotId}|${text}|${linkInfo.linkUrl}`;
         if (lineSeen.has(dedupKey)) continue;
         lineSeen.add(dedupKey);
+        const titleMatch = /\btitle=["']([^"']+)["']/i.exec(m[0]);
+        const titleComment = titleMatch
+          ? titleMatch[1]
+              .replace(/&quot;/g, '"')
+              .replace(/&amp;/g, "&")
+              .replace(/&lt;/g, "<")
+              .replace(/&gt;/g, ">")
+              .trim()
+          : "";
         lineItems.push({
           line: lineIdx,
           col: m.index,
           kind: pat.kind,
           text,
-          comment: "",
+          comment: titleComment,
           linkUrl: linkInfo.linkUrl,
           pageLabel: linkInfo.pageLabel,
           source: "note",
@@ -1820,6 +1838,101 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
+    // ── 3b. AI Semantic Highlighting ("Zing") Below-Selection Bar ───────────
+    new Setting(containerEl).setName('AI Semantic Highlighting ("Zing" Bar)').setHeading();
+    const bridge = this.plugin.getTriageBridge();
+    const bridgeStatus = bridge?.getMarkdownCodingStatus?.();
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: bridgeStatus
+        ? `✅ Connected to Taxonomy PDF Triage (${bridgeStatus.provider} · ${bridgeStatus.model}). Selecting a paragraph surfaces a sleek AI Zing strip below the text without crowding your manual palette.`
+        : "Optional companion feature: install and enable Taxonomy PDF Triage (≥ 1.8.0) to unlock 1-click below-selection AI semantic highlighting using your configured Gemini, Claude, OpenAI, or local Ollama model.",
+    });
+
+    new Setting(containerEl)
+      .setName("Below-selection AI Zing bar display")
+      .setDesc("Choose whether the full AI Zing strip appears immediately below long selections (1-click Zing, zero hover required), starts as a tiny ✨ AI pill, or stays off (right-click & Command Palette only).")
+      .addDropdown((dd) =>
+        dd
+          .addOption("full", "Full Zing bar below selection (Recommended — 1 click)")
+          .addOption("pill", "Compact ✨ AI pill (expands on click or hover)")
+          .addOption("off", "Off (right-click & Command Palette only)")
+          .setValue(this.plugin.settings.aiBarMode || "full")
+          .onChange(async (val) => {
+            this.plugin.settings.aiBarMode = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Minimum characters to show AI Zing bar")
+      .setDesc("Short word selections show only your manual Note-Taker bar above; longer sentence/paragraph selections also reveal the AI Zing strip below (default 60).")
+      .addText((t) =>
+        t
+          .setPlaceholder("60")
+          .setValue(String(this.plugin.settings.aiBarMinChars || 60))
+          .onChange(async (val) => {
+            const n = Math.max(15, Math.min(500, parseInt(val, 10) || 60));
+            this.plugin.settings.aiBarMinChars = n;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Default AI Zing style")
+      .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on key anchor phrases (matching the Note-Taker visual hierarchy).")
+      .addDropdown((dd) =>
+        dd
+          .addOption("layered", "✨ Layered (Highlight + Anchor Underline)")
+          .addOption("highlight", "🖍️ Highlights Only")
+          .addOption("text", "🎨 Semantic Text Color")
+          .addOption("underline", "🖊️ Subtle Underlines")
+          .setValue(this.plugin.settings.aiDefaultStyle || "layered")
+          .onChange(async (val) => {
+            this.plugin.settings.aiDefaultStyle = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Default Layered underline mode")
+      .setDesc("Same-Color underlines anchor phrases in the matching highlight color. Cross-Category Dual-Coding underlines overlapping secondary categories in a contrasting color.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("same-color", "Same-Color Emphasis (Default)")
+          .addOption("cross-code", "Cross-Category Dual-Coding")
+          .setValue(this.plugin.settings.aiLayeredMode || "same-color")
+          .onChange(async (val) => {
+            this.plugin.settings.aiLayeredMode = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Default AI coding density")
+      .setDesc("Controls how much prose gets highlighted so paragraphs stay scannable rather than turning into walls of color.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("sparse", "Sparse (~15–25% · high-signal snippets)")
+          .addOption("balanced", "Balanced (~30–45% · recommended)")
+          .addOption("thorough", "Thorough (~50–65% · dense coding)")
+          .setValue(this.plugin.settings.aiDefaultDensity || "balanced")
+          .onChange(async (val) => {
+            this.plugin.settings.aiDefaultDensity = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Embed hover rationales (HTML title attribute)")
+      .setDesc("Hovering any AI-highlighted phrase displays the AI category & brief reason with zero visible prose clutter.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.aiIncludeTooltips !== false).onChange(async (val) => {
+          this.plugin.settings.aiIncludeTooltips = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
     // ── 4. Palette codebook, sync & reset ───────────────────────────────────
     new Setting(containerEl).setName("Shareable codebook, sync & reset").setHeading();
 
@@ -2833,6 +2946,74 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         else new Notice("Select a word or phrase first to pronounce it.");
       },
     });
+
+    this.addCommand({
+      id: "taxonomy-ai-zing-selection",
+      name: "Taxonomy: ✨ AI Zing Selected Paragraph (Semantic Highlight)",
+      callback: () => {
+        const ed = this.getActiveEditorAnyView();
+        if (!ed || !(ed.getSelection?.() || "").trim()) {
+          new Notice("Select a sentence or paragraph first to AI Zing.");
+          return;
+        }
+        const leaf = this.app.workspace.getMostRecentLeaf?.() || null;
+        const cmView = ed?.cm || leaf?.view?.editor?.cm;
+        const rect = this.getSelectionRect(cmView);
+        this.runAiZingOnSelection(ed, leaf, rect);
+      },
+    });
+
+    this.addCommand({
+      id: "taxonomy-ai-clear-selection",
+      name: "Taxonomy: 🧹 Clear [AI] Semantic Highlights in Selection",
+      callback: () => {
+        const ed = this.getActiveEditorAnyView();
+        if (!ed) return;
+        this.clearAiHighlightsInSelection(ed);
+      },
+    });
+  }
+
+  getTriageBridge() {
+    const p = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+    if (p && typeof p.autoHighlightMarkdownSelection === "function") return p;
+    return null;
+  }
+
+  hasAiMarkup(text) {
+    return /data-tnt-ai=["']1["']/i.test(String(text || ""));
+  }
+
+  stripAiMarkup(text) {
+    const bridge = this.getTriageBridge();
+    if (bridge && typeof bridge.stripAIMarkdownHighlights === "function") {
+      return bridge.stripAIMarkdownHighlights(text);
+    }
+    let out = String(text || "");
+    const re = /<(mark|span|u)\b(?=[^>]*\bdata-tnt-ai=["']1["'])[^>]*>([\s\S]*?)<\/\1>/gi;
+    for (let pass = 0; pass < 6; pass++) {
+      const next = out.replace(re, "$2");
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
+  clearAiHighlightsInSelection(ed) {
+    if (!ed) return false;
+    const sel = ed.getSelection?.() || "";
+    if (!sel) {
+      new Notice("Select text containing [AI] highlights first.");
+      return false;
+    }
+    if (!this.hasAiMarkup(sel)) {
+      new Notice("No [AI] highlights found in this selection (manual highlights are untouched).");
+      return false;
+    }
+    const cleaned = this.stripAiMarkup(sel);
+    ed.replaceSelection(cleaned);
+    new Notice("Cleared [AI] highlights in selection (manual highlights preserved).");
+    return true;
   }
 
   // ── Right-click Editor Context Menu ────────────────────────────────────────
@@ -2848,6 +3029,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
               .setTitle("📊 Taxonomy Digest: Extract / Filter Coded Passages")
               .onClick(() => this.openTaxonomyDigest(editor))
           );
+          const bridge = this.getTriageBridge();
+          const activeFile = this.app.workspace.getActiveFile?.();
+          if (bridge && activeFile instanceof TFile && activeFile.extension === "md") {
+            menu.addItem((item) =>
+              item
+                .setTitle("✨ AI Highlight & Triage Whole Note…")
+                .onClick(() =>
+                  bridge.openBatchTriageModal([activeFile], `📝 Triage Note: ${activeFile.basename}`, {
+                    modeHint: "inline-only",
+                  })
+                )
+            );
+          }
           return;
         }
 
@@ -2945,12 +3139,53 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
             );
           }
         }
+
+        const bridge = this.getTriageBridge();
+        if (bridge && sel.trim().length >= 10) {
+          menu.addSeparator();
+          const styleLabel =
+            this.settings.aiDefaultStyle === "highlight"
+              ? "Highlights"
+              : this.settings.aiDefaultStyle === "text"
+              ? "Text Color"
+              : this.settings.aiDefaultStyle === "underline"
+              ? "Underlines"
+              : "Layered";
+          menu.addItem((item) =>
+            item
+              .setTitle(`✨ AI Zing Selection (${styleLabel})`)
+              .onClick(() => {
+                const leaf = this.app.workspace.getMostRecentLeaf?.() || null;
+                const cmView = editor?.cm || leaf?.view?.editor?.cm;
+                this.runAiZingOnSelection(editor, leaf, this.getSelectionRect(cmView));
+              })
+          );
+          if (this.hasAiMarkup(sel)) {
+            menu.addItem((item) =>
+              item
+                .setTitle("🧹 Clear [AI] Highlights in Selection")
+                .onClick(() => this.clearAiHighlightsInSelection(editor))
+            );
+          }
+        }
       })
     );
   }
 
   // ── 3-Mode Floating Selection Palette + Aa Formatting Popover ──────────────
-  hideFloatingBar() {
+  hideAiBar({ force = false } = {}) {
+    if (this._aiBusy && !force) return;
+    if (this._aiToastTimer) {
+      window.clearTimeout(this._aiToastTimer);
+      this._aiToastTimer = null;
+    }
+    if (this._aiBarEl) {
+      this._aiBarEl.remove();
+      this._aiBarEl = null;
+    }
+  }
+
+  hideFloatingBar({ forceAi = false } = {}) {
     if (this._barTimer) {
       window.clearTimeout(this._barTimer);
       this._barTimer = null;
@@ -2963,6 +3198,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this._barEl.remove();
       this._barEl = null;
     }
+    this.hideAiBar({ force: forceAi });
   }
 
   getSelectionRect(cmView) {
@@ -3308,6 +3544,400 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     document.body.appendChild(bar);
     reposition();
     this._barEl = bar;
+
+    // Below-selection AI Semantic Highlighting ("Zing") Strip — passively unlocked when Taxonomy PDF Triage >= 1.8.0 is installed
+    const rawSel = ed?.getSelection?.() || "";
+    const minAiChars = Math.max(15, parseInt(this.settings.aiBarMinChars, 10) || 60);
+    if (
+      this.settings.aiBarMode !== "off" &&
+      this.getTriageBridge() &&
+      rawSel.trim().length >= minAiChars
+    ) {
+      this.showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel);
+    }
+  }
+
+  positionAiBar(bar, rect) {
+    const bw = bar.offsetWidth || 320;
+    const bh = bar.offsetHeight || 34;
+    const cx = rect ? rect.left + rect.width / 2 - bw / 2 : window.innerWidth / 2 - bw / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - bw - 8, cx));
+    let top = rect ? rect.bottom + 8 : window.innerHeight - bh - 48;
+    if (top + bh > window.innerHeight - 8) {
+      top = Math.max(8, (rect ? rect.top : window.innerHeight - 60) - bh - 46);
+    }
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+  }
+
+  showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel, { expanded = null } = {}) {
+    this.hideAiBar({ force: true });
+    const bridge = this.getTriageBridge();
+    if (!bridge) return;
+
+    const bar = document.createElement("div");
+    bar.className = "tnt-ai-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "AI Semantic Highlighting (Zing)");
+    bar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    let isExpanded = expanded !== null ? Boolean(expanded) : (this.settings.aiBarMode || "full") !== "pill";
+
+    const STYLE_CYCLE = [
+      { id: "layered", label: "✨ Layered", title: "Layered Study Style: soft highlight + bright colored underline on anchor phrases" },
+      { id: "highlight", label: "🖍️ Highlight", title: "Background highlight marks only" },
+      { id: "text", label: "🎨 Text", title: "Semantic colored text only" },
+      { id: "underline", label: "🖊️ Underline", title: "Subtle colored underlines only" },
+    ];
+    const DENSITY_CYCLE = [
+      { id: "sparse", label: "Sparse", title: "Sparse (~15–25% · high-signal terms & core claims only)" },
+      { id: "balanced", label: "Balanced", title: "Balanced (~30–45% · crisp visual hierarchy)" },
+      { id: "thorough", label: "Thorough", title: "Thorough (~50–65% · dense qualitative coding)" },
+    ];
+
+    const renderAiContents = () => {
+      while (bar.firstChild) bar.removeChild(bar.firstChild);
+
+      if (!isExpanded) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "tnt-ai-zing-btn tnt-ai-compact-pill";
+        pill.textContent = "✨ AI Zing ▾";
+        pill.title = "Open AI Semantic Highlighting controls (or click to expand)";
+        const openFull = (e) => {
+          if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          isExpanded = true;
+          renderAiContents();
+          this.positionAiBar(bar, rect);
+        };
+        pill.addEventListener("click", openFull);
+        pill.addEventListener("mouseenter", () => {
+          isExpanded = true;
+          renderAiContents();
+          this.positionAiBar(bar, rect);
+        });
+        bar.appendChild(pill);
+        return;
+      }
+
+      const curStyle = STYLE_CYCLE.find((x) => x.id === this.settings.aiDefaultStyle) || STYLE_CYCLE[0];
+      const curDensity = DENSITY_CYCLE.find((x) => x.id === this.settings.aiDefaultDensity) || DENSITY_CYCLE[1];
+      const isCross = this.settings.aiLayeredMode === "cross-code";
+      const status = bridge.getMarkdownCodingStatus?.();
+      const modelHint = status ? ` (${status.model})` : "";
+
+      const zingBtn = document.createElement("button");
+      zingBtn.type = "button";
+      zingBtn.className = "tnt-ai-zing-btn";
+      zingBtn.textContent = "✨ Zing";
+      zingBtn.title = `AI semantic-highlight this selection verbatim with ${curStyle.label} · ${curDensity.label}${modelHint}`;
+      zingBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.runAiZingOnSelection(ed, noteLeaf, rect);
+      });
+      bar.appendChild(zingBtn);
+
+      const styleBtn = document.createElement("button");
+      styleBtn.type = "button";
+      styleBtn.className = "tnt-ai-chip";
+      styleBtn.textContent = curStyle.label;
+      styleBtn.title = `${curStyle.title} — click to cycle style`;
+      styleBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = STYLE_CYCLE.findIndex((x) => x.id === curStyle.id);
+        this.settings.aiDefaultStyle = STYLE_CYCLE[(idx + 1) % STYLE_CYCLE.length].id;
+        this.saveSettings();
+        renderAiContents();
+        this.positionAiBar(bar, rect);
+      });
+      bar.appendChild(styleBtn);
+
+      if (curStyle.id === "layered") {
+        const layerBtn = document.createElement("button");
+        layerBtn.type = "button";
+        layerBtn.className = "tnt-ai-chip" + (isCross ? " is-cross" : "");
+        layerBtn.textContent = isCross ? "⇄ Cross-Code" : "== Same-Color";
+        layerBtn.title = isCross
+          ? "Cross-Category Dual-Coding: overlapping categories get a contrasting underline color — click to switch to Same-Color"
+          : "Same-Color Emphasis: anchor phrases get a matching bright underline — click to switch to Cross-Category Dual-Coding";
+        layerBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.settings.aiLayeredMode = isCross ? "same-color" : "cross-code";
+          this.saveSettings();
+          renderAiContents();
+          this.positionAiBar(bar, rect);
+        });
+        bar.appendChild(layerBtn);
+      }
+
+      const denBtn = document.createElement("button");
+      denBtn.type = "button";
+      denBtn.className = "tnt-ai-chip";
+      denBtn.textContent = curDensity.label;
+      denBtn.title = `${curDensity.title} — click to cycle density`;
+      denBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = DENSITY_CYCLE.findIndex((x) => x.id === curDensity.id);
+        this.settings.aiDefaultDensity = DENSITY_CYCLE[(idx + 1) % DENSITY_CYCLE.length].id;
+        this.saveSettings();
+        renderAiContents();
+        this.positionAiBar(bar, rect);
+      });
+      bar.appendChild(denBtn);
+
+      if (this.hasAiMarkup(rawSel)) {
+        const clrAi = document.createElement("button");
+        clrAi.type = "button";
+        clrAi.className = "tnt-ai-chip tnt-ai-clear";
+        clrAi.textContent = "🧹 AI";
+        clrAi.title = "Strip only [AI] highlights in selection (preserves your manual highlights)";
+        clrAi.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.clearAiHighlightsInSelection(ed);
+          this.hideFloatingBar({ forceAi: true });
+        });
+        bar.appendChild(clrAi);
+      }
+    };
+
+    renderAiContents();
+    document.body.appendChild(bar);
+    this.positionAiBar(bar, rect);
+    this._aiBarEl = bar;
+  }
+
+  computeEndPosForInsertedText(fromPos, text) {
+    const lines = String(text || "").split("\n");
+    if (lines.length === 1) {
+      return { line: fromPos.line, ch: fromPos.ch + lines[0].length };
+    }
+    return {
+      line: fromPos.line + lines.length - 1,
+      ch: lines[lines.length - 1].length,
+    };
+  }
+
+  async runAiZingOnSelection(ed, noteLeaf, rect, overrides = null) {
+    const bridge = this.getTriageBridge();
+    if (!bridge) {
+      new Notice("Install and enable Taxonomy PDF Triage (≥ 1.8.0) to use AI Zing.");
+      return;
+    }
+    if (this._aiBusy) return;
+
+    const fromPos = overrides?.fromPos || (typeof ed.getCursor === "function" ? ed.getCursor("from") : null);
+    const toPos = overrides?.toPos || (typeof ed.getCursor === "function" ? ed.getCursor("to") : null);
+    const originalText = overrides?.originalText ?? (ed.getSelection?.() || "");
+    if (!originalText || originalText.trim().length < 10) {
+      new Notice("Select at least one sentence or paragraph to AI Zing.");
+      return;
+    }
+
+    const style = overrides?.style || this.settings.aiDefaultStyle || "layered";
+    const density = overrides?.density || this.settings.aiDefaultDensity || "balanced";
+    const layeredMode = overrides?.layeredMode || this.settings.aiLayeredMode || "same-color";
+    const includeTooltips = this.settings.aiIncludeTooltips !== false;
+    const isZfNote = noteLeaf?.view?.getViewType?.() === ZF_NOTE_VIEW;
+    const fmtPref = this.settings.highlightFormat || "auto";
+    const highlightFormat = fmtPref === "span" || (fmtPref === "auto" && isZfNote) ? "span" : "mark";
+
+    // Hide the manual top bar while Zing runs; morph the below bar into a sleek live progress strip
+    if (this._fmtEl) { this._fmtEl.remove(); this._fmtEl = null; }
+    if (this._barEl) { this._barEl.remove(); this._barEl = null; }
+    this.hideAiBar({ force: true });
+
+    let cancelled = false;
+    this._aiBusy = true;
+
+    const bar = document.createElement("div");
+    bar.className = "tnt-ai-bar is-running";
+    bar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    const wordCount = originalText.trim().split(/\s+/).length;
+    const statusInfo = bridge.getMarkdownCodingStatus?.();
+    const spinSpan = document.createElement("span");
+    spinSpan.className = "tnt-ai-status-text";
+    spinSpan.textContent = `✨ Coding ${wordCount} words${statusInfo?.model ? ` (${statusInfo.model})` : ""}…`;
+    bar.appendChild(spinSpan);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "tnt-ai-chip tnt-ai-clear";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelled = true;
+      this._aiBusy = false;
+      this.hideAiBar({ force: true });
+      new Notice("AI Zing cancelled.");
+    });
+    bar.appendChild(cancelBtn);
+
+    document.body.appendChild(bar);
+    this.positionAiBar(bar, rect);
+    this._aiBarEl = bar;
+
+    try {
+      // Strip prior AI tags cleanly if re-running with different density/layered mode
+      const cleanSource = overrides?.originalText ? originalText : this.stripAiMarkup(originalText);
+      const res = await bridge.autoHighlightMarkdownSelection({
+        text: cleanSource,
+        taxonomy: { slots: this.getVisibleSlots() },
+        style,
+        density,
+        layeredMode,
+        includeTooltips,
+        highlightFormat,
+        backgroundAlpha: this.settings.backgroundAlpha || "80",
+        isWholeNote: false,
+        isCancelled: () => cancelled,
+      });
+
+      if (cancelled) return;
+      this._aiBusy = false;
+
+      if (!res || !res.appliedCount) {
+        this.hideAiBar({ force: true });
+        new Notice("AI found 0 verbatim-verifiable spans in this selection (protected syntax & existing manual highlights stay untouched).");
+        return;
+      }
+
+      if (fromPos && toPos && typeof ed.replaceRange === "function") {
+        ed.replaceRange(res.text, fromPos, toPos);
+      } else {
+        ed.replaceSelection(res.text);
+      }
+      const insertedEndPos = fromPos ? this.computeEndPosForInsertedText(fromPos, res.text) : null;
+
+      // Show sleek floating Result Toast Pill with 1-click Undo & quick refinement buttons!
+      this.showAiResultToast(ed, noteLeaf, rect, {
+        fromPos,
+        insertedEndPos,
+        originalText,
+        appliedCount: res.appliedCount,
+        elapsedMs: res.elapsedMs || 0,
+        style,
+        density,
+        layeredMode,
+      });
+    } catch (e) {
+      this._aiBusy = false;
+      this.hideAiBar({ force: true });
+      if (!cancelled && !/cancelled/i.test(String(e?.message || ""))) {
+        new Notice(`AI Zing failed: ${e?.message || e}`, 6000);
+      }
+    }
+  }
+
+  showAiResultToast(ed, noteLeaf, rect, info) {
+    this.hideAiBar({ force: true });
+    const bar = document.createElement("div");
+    bar.className = "tnt-ai-bar is-done";
+    bar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    const sec = ((info.elapsedMs || 0) / 1000).toFixed(1);
+    const lbl = document.createElement("span");
+    lbl.className = "tnt-ai-status-text";
+    lbl.textContent = `✅ ${info.appliedCount} span${info.appliedCount === 1 ? "" : "s"} (${sec}s)`;
+    bar.appendChild(lbl);
+
+    if (info.fromPos && info.insertedEndPos && typeof ed.replaceRange === "function") {
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "tnt-ai-chip";
+      undoBtn.textContent = "↩ Undo";
+      undoBtn.title = "Restore the exact original selection";
+      undoBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ed.replaceRange(info.originalText, info.fromPos, info.insertedEndPos);
+        this.hideAiBar({ force: true });
+      });
+      bar.appendChild(undoBtn);
+
+      if (info.density !== "sparse") {
+        const sparseBtn = document.createElement("button");
+        sparseBtn.type = "button";
+        sparseBtn.className = "tnt-ai-chip";
+        sparseBtn.textContent = "Try Sparse";
+        sparseBtn.title = "Re-run with Sparse density (~15–25% high-signal snippets only)";
+        sparseBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.settings.aiDefaultDensity = "sparse";
+          this.saveSettings();
+          this.runAiZingOnSelection(ed, noteLeaf, rect, {
+            fromPos: info.fromPos,
+            toPos: info.insertedEndPos,
+            originalText: info.originalText,
+            style: info.style,
+            density: "sparse",
+            layeredMode: info.layeredMode,
+          });
+        });
+        bar.appendChild(sparseBtn);
+      }
+
+      if (info.style === "layered") {
+        const altLayer = info.layeredMode === "cross-code" ? "same-color" : "cross-code";
+        const flipBtn = document.createElement("button");
+        flipBtn.type = "button";
+        flipBtn.className = "tnt-ai-chip";
+        flipBtn.textContent = altLayer === "cross-code" ? "⇄ Cross-Code" : "== Same-Color";
+        flipBtn.title = `Re-run Layered style using ${altLayer === "cross-code" ? "Cross-Category Dual-Coding" : "Same-Color Emphasis"}`;
+        flipBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.settings.aiLayeredMode = altLayer;
+          this.saveSettings();
+          this.runAiZingOnSelection(ed, noteLeaf, rect, {
+            fromPos: info.fromPos,
+            toPos: info.insertedEndPos,
+            originalText: info.originalText,
+            style: "layered",
+            density: info.density,
+            layeredMode: altLayer,
+          });
+        });
+        bar.appendChild(flipBtn);
+      }
+    }
+
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "tnt-ai-dismiss";
+    dismiss.textContent = "×";
+    dismiss.title = "Dismiss";
+    dismiss.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideAiBar({ force: true });
+    });
+    bar.appendChild(dismiss);
+
+    document.body.appendChild(bar);
+    this.positionAiBar(bar, rect);
+    this._aiBarEl = bar;
+    this._aiToastTimer = window.setTimeout(() => {
+      this.hideAiBar({ force: true });
+    }, 9000);
   }
 
   showReadingPronouncePill(text, rect) {
@@ -3347,7 +3977,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
-      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, input, textarea")) return;
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor");
       const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
       if (!cmEl && !previewEl) return;
@@ -3404,7 +4034,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "mousedown",
       (evt) => {
-        if (this._barEl && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover")) {
+        if ((this._barEl || this._aiBarEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar")) {
           this.hideFloatingBar();
         }
       },
@@ -3414,7 +4044,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "keydown",
       (evt) => {
-        if (evt.key === "Escape" && this._barEl) this.hideFloatingBar();
+        if (evt.key === "Escape" && (this._barEl || this._aiBarEl)) this.hideFloatingBar({ forceAi: true });
       },
       true
     );
@@ -3422,7 +4052,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "scroll",
       (evt) => {
-        if (this._barEl && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover")) {
+        if ((this._barEl || this._aiBarEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar")) {
           this.hideFloatingBar();
         }
       },
