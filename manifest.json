@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-notetaker",
   "name": "Taxonomy Note-Taker",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "minAppVersion": "1.5.0",
   "description": "Keyboard-first semantic text colors, highlights & underlines (Alt+1..9), customizable truncated floating palette, Aa format menu, audio pronunciation, colored visual summary boxes, and 1-click Visual Book export.",
   "author": "Asstrole",

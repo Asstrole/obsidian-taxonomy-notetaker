@@ -23,12 +23,17 @@ function createStubObsidian() {
   class Modal { constructor(app) { this.app = app; } open() {} close() {} }
   class PluginSettingTab {}
   class Setting {}
+  class TFile {}
+  class FuzzySuggestModal {}
   return {
     Plugin,
     Notice,
     Modal,
     PluginSettingTab,
     Setting,
+    TFile,
+    FuzzySuggestModal,
+    normalizePath: (p) => String(p || "").replace(/\\/g, "/"),
     requestUrl: async () => ({ status: 200, json: [] }),
   };
 }
@@ -384,6 +389,42 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.ok(zHtml.includes("background-color: #ffd40080"), "mark converts to Zotero hex80 span");
       assert.ok(zHtml.includes('text-decoration-color: #FFD400'), "colored underline preserved");
       assert.ok(zHtml.includes('color: #2EA8E5'), "text color preserved");
+
+      // v1.8.0: Alt+P cursor palette command, hasManualStyleMarkup, per-note & global Note Font, and zero-selection right-click menu
+      assert.ok(
+        plugin._commands.some((c) => c.id === "taxonomy-open-floating-palette"),
+        "Alt+P open-floating-palette command must be registered"
+      );
+      assert.equal(plugin.hasManualStyleMarkup('<mark class="hl-yellow">manual</mark>'), true);
+      assert.equal(plugin.hasManualStyleMarkup('<span style="color: #2EA8E5">manual</span>'), true);
+      assert.equal(plugin.hasManualStyleMarkup('<mark class="hl-yellow" data-tnt-ai="1">ai only</mark>'), false, "AI-only span must not be flagged as manual");
+      assert.equal(plugin.hasManualStyleMarkup("plain prose only"), false);
+
+      plugin.settings.noteFontFamily = '"Lora", Georgia, serif';
+      assert.deepEqual(plugin.getNoteFontForFile("Notes/Test.md"), { family: '"Lora", Georgia, serif', isPerNote: false });
+      await plugin.setPerNoteFont("Notes/Test.md", '"Roboto Slab", Georgia, serif');
+      assert.deepEqual(plugin.getNoteFontForFile("Notes/Test.md"), { family: '"Roboto Slab", Georgia, serif', isPerNote: true });
+      await plugin.setPerNoteFont("Notes/Test.md", "");
+      assert.deepEqual(plugin.getNoteFontForFile("Notes/Test.md"), { family: '"Lora", Georgia, serif', isPerNote: false });
+
+      // Right-click menu with ZERO selection must still expose Insert Taxonomy Card, Note Font & Copy Note for Zotero!
+      const menuTitlesZeroSel = [];
+      const mockMenu = {
+        addItem(fn) {
+          const item = {
+            setTitle(t) { menuTitlesZeroSel.push(t); return this; },
+            setIcon() { return this; },
+            onClick() { return this; },
+            setSubmenu() { return mockMenu; },
+          };
+          fn(item);
+        },
+        addSeparator() {},
+      };
+      listeners["editor-menu"](mockMenu, { getSelection: () => "" }, { file: { path: "Notes/Test.md" } });
+      assert.ok(menuTitlesZeroSel.some((t) => /Insert Taxonomy Card/.test(t)), "Insert Taxonomy Card must appear with empty selection");
+      assert.ok(menuTitlesZeroSel.some((t) => /Note Font/.test(t)), "Note Font must appear with empty selection");
+      assert.ok(menuTitlesZeroSel.some((t) => /Copy Note for Zotero/.test(t)), "Copy Note for Zotero must appear with empty selection");
 
       plugin.onunload();
     } finally {

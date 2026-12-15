@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.0 — 2026-12-15
+
+- **Curated & Per-Note `🔤 Note Font` Switcher (Obsidian ⇄ Zotero Parity):**
+  - Added a live, non-destructive **`🔤 Note Font`** typography engine supporting 11 curated scholarly & UI fonts (*Roboto Slab*, *Georgia*, *Merriweather*, *Lora*, *Source Serif 4*, *Inter*, *IBM Plex Sans*, *Noto Serif*, *Noto Sans*, *JetBrains Mono*, or *Obsidian Default*), custom CSS font stacks, optional base font size, opt-in Google Fonts fallback, and **per-note overrides** (`This Note` vs. `All Notes`).
+  - Accessible directly from a new **`🔤 Note Font ▸`** flyout below `Block Quote` inside the floating bar's `Aa` formatting menu, from the editor right-click menu (**`🔤 Note Font`**), and from Settings → *Note typography*.
+- **Zero-Selection Cursor Palette Trigger (`Alt+P` & `Ctrl+Shift+Click`) + Always-Visible Right-Click Card Menu:**
+  - Invoke the floating palette directly at your cursor with **zero text selected** via **`Alt+P`** (customizable Obsidian command `Open floating taxonomy palette at cursor`) or **`Ctrl+Shift+Click`** (toggleable in Settings, avoiding KDE Plasma `Meta`/`Alt` drag & CodeMirror `Alt+Click` multi-cursor collisions) — making 1-click `📊 Insert Taxonomy Card` and `Aa` formatting effortless without selecting dummy text first.
+  - Fixed the editor right-click menu so **`📊 Insert Taxonomy Card`**, **`🔤 Note Font`**, and **`📋 Copy Note for Zotero (Keep Colors)`** always appear even with zero text selected.
+- **Fixed `.tnt-card-popover` Text Bleed & Conditional Zing `🔀 Layer` Chip:**
+  - Widened the `📊 Insert Taxonomy Card` popover (`296px`) with clean word wrapping and clipping guard so subtitle text never bleeds past the card border.
+  - Added opt-in **`Permit AI layering over manual highlights`** (`aiPermitLayering`, default `false`) in Settings plus a conditional **`🔀 Layer: Off/On`** toggle chip on the below-selection AI Zing bar whenever your selection contains existing manual highlights (companion `Taxonomy PDF Triage 1.8.3+`).
+- **Obsidian Community Plugin Review Hygiene:**
+  - Added `CONTRIBUTING.md`, reproducible `package-lock.json`, and an explicit **Network & Privacy Disclosure** table in `README.md`.
+
 ## 1.7.0 — 2026-12-15
 
 - **1-Click `📊 Insert Taxonomy Card` Button (On-the-Fly Compact SVG Image Cards & Editable Markdown Boxes):**

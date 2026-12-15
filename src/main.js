@@ -17,10 +17,25 @@
 const { Plugin, Notice, PluginSettingTab, Setting, Modal, FuzzySuggestModal, TFile, normalizePath, requestUrl } = require("obsidian");
 
 const STYLE_ID = "tnt-obsidian-dynamic-style";
+const GFONT_ID = "tnt-obsidian-gfont";
 const ZF_NOTE_VIEW = "zotflow-note-editor-view";
 const ZF_READER_VIEW = "zotflow-zotero-reader-view";
 const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+const CURATED_FONTS = [
+  { label: "Obsidian Default", value: "", google: null },
+  { label: "Roboto Slab", value: '"Roboto Slab", Georgia, serif', google: "Roboto+Slab:wght@400;600;700" },
+  { label: "Georgia", value: 'Georgia, "Liberation Serif", serif', google: null },
+  { label: "Merriweather", value: '"Merriweather", Georgia, serif', google: "Merriweather:ital,wght@0,400;0,700;1,400" },
+  { label: "Lora", value: '"Lora", Georgia, serif', google: "Lora:ital,wght@0,400;0,600;0,700;1,400" },
+  { label: "Source Serif 4", value: '"Source Serif 4", Georgia, serif', google: "Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400" },
+  { label: "Inter", value: '"Inter", -apple-system, sans-serif', google: "Inter:wght@400;600;700" },
+  { label: "IBM Plex Sans", value: '"IBM Plex Sans", sans-serif', google: "IBM+Plex+Sans:ital,wght@0,400;0,600;0,700;1,400" },
+  { label: "Noto Serif", value: '"Noto Serif", Georgia, serif', google: "Noto+Serif:ital,wght@0,400;0,700;1,400" },
+  { label: "Noto Sans", value: '"Noto Sans", sans-serif', google: null },
+  { label: "JetBrains Mono", value: '"JetBrains Mono", ui-monospace, monospace', google: "JetBrains+Mono:wght@400;600" },
+];
 
 const DEFAULT_SLOTS = [
   { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow",  enabled: true },
@@ -50,10 +65,14 @@ function cloneDefaultSlots() {
 }
 
 const DEFAULT_SETTINGS = {
-  // Soft default dark-mode prose (opt-in by default so user themes are respected)
+  // Soft default dark-mode prose & note typography (opt-in by default so user themes are respected)
   softProseEnabled: false,
   softProseColor: "#B0B4BC",
   softProseBoldColor: "#D0D4DC",
+  noteFontFamily: "",
+  noteFontSize: 0,
+  googleFontsFallback: true,
+  perNoteFonts: {},
 
   // Editable 9-slot palette + soft gray slot
   slots: cloneDefaultSlots(),
@@ -70,6 +89,7 @@ const DEFAULT_SETTINGS = {
   // Floating bar & controls
   showFloatingBar: true,
   floatingBarMinChars: 2,
+  ctrlShiftClickPalette: true,
   floatingBarMode: "text", // "text" | "highlight" | "underline"
   showModeText: true,
   showModeHighlight: true,
@@ -92,6 +112,7 @@ const DEFAULT_SETTINGS = {
   aiDefaultDensity: "balanced", // "sparse" | "balanced" | "thorough"
   aiIncludeTooltips: true,
   aiShowStylePreview: true,
+  aiPermitLayering: false,
 };
 
 function getEnabledModesFromSettings(settings) {
@@ -2110,8 +2131,63 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("Taxonomy Note-Taker").setHeading();
 
-    // ── 1. Default note prose ───────────────────────────────────────────────
-    new Setting(containerEl).setName("Default note prose (dark mode)").setHeading();
+    // ── 1. Default note prose & typography ─────────────────────────────────
+    new Setting(containerEl).setName("Default note prose & typography").setHeading();
+
+    new Setting(containerEl)
+      .setName("Default note font")
+      .setDesc("Applies live across notes without modifying Markdown files. Also available per-note from right-click → 🔤 Note Font or Aa → 🔤 Note Font.")
+      .addDropdown((dd) => {
+        for (const cf of CURATED_FONTS) dd.addOption(cf.value, cf.label);
+        dd.setValue(this.plugin.settings.noteFontFamily || "").onChange(async (val) => {
+          this.plugin.settings.noteFontFamily = val;
+          await this.plugin.saveSettings();
+          this.plugin.injectDynamicStyles();
+          this.plugin.syncAllLeafNoteFonts();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Note font size override (px, 0 = theme default)")
+      .setDesc("Optional live reading/editor font size in pixels (0 keeps your Obsidian theme size).")
+      .addText((tx) =>
+        tx
+          .setPlaceholder("0")
+          .setValue(String(this.plugin.settings.noteFontSize || 0))
+          .onChange(async (val) => {
+            const n = Math.max(0, Math.min(36, parseInt(val, 10) || 0));
+            this.plugin.settings.noteFontSize = n;
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-load Google Fonts fallback for curated fonts")
+      .setDesc("Loads curated fonts like Roboto Slab, Lora, or Source Serif 4 cleanly when not installed locally. Turn off for 100% offline font rendering.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.googleFontsFallback !== false).onChange(async (val) => {
+          this.plugin.settings.googleFontsFallback = val;
+          await this.plugin.saveSettings();
+          this.plugin.injectDynamicStyles();
+        })
+      );
+
+    const perNoteCount = Object.keys(this.plugin.settings.perNoteFonts || {}).length;
+    if (perNoteCount > 0) {
+      new Setting(containerEl)
+        .setName(`Per-note font overrides (${perNoteCount} note${perNoteCount === 1 ? "" : "s"})`)
+        .setDesc("Reset all individual note font overrides back to your default note font.")
+        .addButton((btn) =>
+          btn.setButtonText("Clear per-note fonts").onClick(async () => {
+            this.plugin.settings.perNoteFonts = {};
+            await this.plugin.saveSettings();
+            this.plugin.syncAllLeafNoteFonts();
+            new Notice("Cleared all per-note font overrides.");
+            this.display();
+          })
+        );
+    }
 
     new Setting(containerEl)
       .setName("Softer default prose color in dark mode")
@@ -2386,6 +2462,16 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
+    new Setting(containerEl)
+      .setName("Open floating palette at cursor on Ctrl+Shift+Click")
+      .setDesc("Lets you invoke the floating palette (including 📊 Insert Taxonomy Card and Aa Formatting) anywhere at your cursor without selecting text. Keyboard shortcut Alt+P also works (customizable in Obsidian Hotkeys).")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.ctrlShiftClickPalette !== false).onChange(async (val) => {
+          this.plugin.settings.ctrlShiftClickPalette = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
     // ── 3b. AI Semantic Highlighting ("Zing") Below-Selection Bar ───────────
     new Setting(containerEl).setName('AI Semantic Highlighting ("Zing" Bar)').setHeading();
     const bridge = this.plugin.getTriageBridge();
@@ -2491,6 +2577,16 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
+    new Setting(containerEl)
+      .setName("Permit layering AI Zing over existing manual highlights")
+      .setDesc("When enabled, AI Zing inspects text inside your manual highlights and layers orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying your manual tags. Clear [AI] removes only AI layers.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.aiPermitLayering).onChange(async (val) => {
+          this.plugin.settings.aiPermitLayering = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
     // ── 4. Palette codebook, sync & reset ───────────────────────────────────
     new Setting(containerEl).setName("Shareable codebook, sync & reset").setHeading();
 
@@ -2562,6 +2658,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   onunload() {
     this.hideFloatingBar();
     document.getElementById(STYLE_ID)?.remove();
+    document.getElementById(GFONT_ID)?.remove();
+    try {
+      this.app.workspace.iterateAllLeaves?.((leaf) => {
+        leaf?.containerEl?.removeAttribute?.("data-tnt-font");
+        leaf?.containerEl?.style?.removeProperty?.("--tnt-note-font");
+      });
+    } catch (_) {}
     if (this._activePronAudio) {
       try {
         this._activePronAudio.pause();
@@ -2759,7 +2862,102 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         );
       }
     }
+
+    const globalFont = this.sanitizeFontStack(this.settings.noteFontFamily);
+    if (globalFont) {
+      rules.push(`.markdown-source-view.mod-cm6 .cm-scroller, .markdown-preview-view { font-family: ${globalFont}; }`);
+    }
+    const fSize = Math.max(0, Math.min(36, parseInt(this.settings.noteFontSize, 10) || 0));
+    if (fSize >= 10) {
+      rules.push(`.markdown-source-view.mod-cm6 .cm-scroller, .markdown-preview-view { font-size: ${fSize}px; }`);
+    }
+    rules.push(
+      `.workspace-leaf[data-tnt-font="1"] .markdown-source-view.mod-cm6 .cm-scroller, .workspace-leaf[data-tnt-font="1"] .markdown-preview-view { font-family: var(--tnt-note-font); }`
+    );
+
     el.textContent = rules.join("\n");
+    this.syncGoogleFontLinks();
+  }
+
+  sanitizeFontStack(raw) {
+    return String(raw || "").replace(/[;{}<>]/g, "").trim().slice(0, 140);
+  }
+
+  getNoteFontForFile(filePath) {
+    const map = this.settings.perNoteFonts && typeof this.settings.perNoteFonts === "object" ? this.settings.perNoteFonts : {};
+    const override = filePath && map[filePath] ? this.sanitizeFontStack(map[filePath]) : "";
+    if (override) return { family: override, isPerNote: true };
+    return { family: this.sanitizeFontStack(this.settings.noteFontFamily), isPerNote: false };
+  }
+
+  async setPerNoteFont(filePath, fontValue) {
+    if (!filePath) return;
+    if (!this.settings.perNoteFonts || typeof this.settings.perNoteFonts !== "object") {
+      this.settings.perNoteFonts = {};
+    }
+    const clean = this.sanitizeFontStack(fontValue);
+    if (clean) this.settings.perNoteFonts[filePath] = clean;
+    else delete this.settings.perNoteFonts[filePath];
+    await this.saveSettings();
+    this.syncGoogleFontLinks();
+    this.syncAllLeafNoteFonts();
+  }
+
+  syncGoogleFontLinks() {
+    if (typeof document === "undefined" || !document.head) return;
+    const existing = document.getElementById(GFONT_ID);
+    if (this.settings.googleFontsFallback === false) {
+      if (existing) existing.remove();
+      return;
+    }
+    const usedStacks = new Set();
+    if (this.settings.noteFontFamily) usedStacks.add(String(this.settings.noteFontFamily));
+    for (const v of Object.values(this.settings.perNoteFonts || {})) {
+      if (v) usedStacks.add(String(v));
+    }
+    const specs = [];
+    for (const cf of CURATED_FONTS) {
+      if (!cf.google) continue;
+      const base = cf.label.toLowerCase();
+      for (const st of usedStacks) {
+        if (st.toLowerCase().includes(base)) {
+          specs.push(`family=${cf.google}`);
+          break;
+        }
+      }
+    }
+    if (!specs.length) {
+      if (existing) existing.remove();
+      return;
+    }
+    const href = `https://fonts.googleapis.com/css2?${specs.join("&")}&display=swap`;
+    let link = existing;
+    if (!link) {
+      link = document.createElement("link");
+      link.id = GFONT_ID;
+      link.rel = "stylesheet";
+      document.head.appendChild(link);
+    }
+    if (link.href !== href) link.href = href;
+  }
+
+  syncAllLeafNoteFonts() {
+    try {
+      this.app.workspace.iterateAllLeaves?.((leaf) => {
+        const container = leaf?.containerEl;
+        if (!container) return;
+        const filePath = leaf?.view?.file?.path || "";
+        const map = this.settings.perNoteFonts || {};
+        const override = filePath && map[filePath] ? this.sanitizeFontStack(map[filePath]) : "";
+        if (override) {
+          container.setAttribute("data-tnt-font", "1");
+          container.style.setProperty("--tnt-note-font", override);
+        } else {
+          container.removeAttribute("data-tnt-font");
+          container.style.removeProperty("--tnt-note-font");
+        }
+      });
+    } catch (_) {}
   }
 
   // ── Editor resolution (standard Markdown + optional ZotFlow standalone note view) ──
@@ -3581,6 +3779,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "taxonomy-open-floating-palette",
+      name: "Taxonomy: 🎨 Open Floating Palette at Cursor (No Selection Needed)",
+      hotkeys: [{ modifiers: ["Alt"], key: "p" }],
+      callback: () => this.openFloatingBarAtCursor(),
+    });
+
+    this.addCommand({
       id: "taxonomy-extract-digest",
       name: "Taxonomy: 📊 Extract & Filter Coded Passages (Note / PDF)",
       callback: () => this.openTaxonomyDigest(null),
@@ -3708,21 +3913,100 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     return true;
   }
 
+  hasManualStyleMarkup(text) {
+    const withoutAi = this.stripAiMarkup(String(text || ""));
+    return (
+      /<mark\b[^>]*>/i.test(withoutAi) ||
+      /<span\b[^>]*style=["'][^"']*(?:background-color|color)\s*:[^"']*["'][^>]*>/i.test(withoutAi) ||
+      /<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>/i.test(withoutAi)
+    );
+  }
+
   // ── Right-click Editor Context Menu ────────────────────────────────────────
+  addNoteFontSubmenu(menu, activeFile) {
+    const filePath = activeFile?.path || "";
+    const eff = this.getNoteFontForFile(filePath);
+    menu.addItem((item) => {
+      item.setTitle("🔤 Note Font");
+      if (typeof item.setSubmenu !== "function") return;
+      const sub = item.setSubmenu();
+      sub.addItem((si) =>
+        si
+          .setTitle(`${!eff.isPerNote ? "✓ " : ""}Use Default Note Font for This Note`)
+          .onClick(() => this.setPerNoteFont(filePath, ""))
+      );
+      sub.addSeparator();
+      for (const cf of CURATED_FONTS) {
+        const active = eff.family === cf.value;
+        sub.addItem((si) =>
+          si
+            .setTitle(`${active ? "✓ " : ""}${cf.label}`)
+            .onClick(async () => {
+              if (filePath) {
+                await this.setPerNoteFont(filePath, cf.value);
+                new Notice(`🔤 Note font set to ${cf.label} (this note).`);
+              } else {
+                this.settings.noteFontFamily = cf.value;
+                await this.saveSettings();
+                this.injectDynamicStyles();
+                new Notice(`🔤 Default note font set to ${cf.label}.`);
+              }
+            })
+        );
+      }
+    });
+  }
+
+  addTaxonomyCardSubmenu(menu, editor) {
+    menu.addItem((item) => {
+      item.setTitle("📊 Insert Taxonomy Card");
+      if (typeof item.setSubmenu !== "function") return;
+      const sub = item.setSubmenu();
+      sub.addItem((si) =>
+        si
+          .setTitle("🖼️ Visual Summary Card (Compact SVG Image)")
+          .onClick(() => this.insertTaxonomyCard(editor, "summary-svg"))
+      );
+      sub.addItem((si) =>
+        si
+          .setTitle("📝 Visual Summary Boxes (Editable Markdown)")
+          .onClick(() => this.insertTaxonomyCard(editor, "summary-boxes"))
+      );
+      sub.addSeparator();
+      sub.addItem((si) =>
+        si
+          .setTitle("🎨 Compact Color Key Card (SVG Image)")
+          .onClick(() => this.insertTaxonomyCard(editor, "key-svg"))
+      );
+      sub.addItem((si) =>
+        si
+          .setTitle("📋 Color Key Table (Markdown)")
+          .onClick(() => this.insertTaxonomyCard(editor, "key-table"))
+      );
+    });
+  }
+
   registerEditorContextMenu() {
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor) => {
         if (!this.settings.showContextMenu) return;
         const sel = editor?.getSelection?.() || "";
+        const activeFile = this.app.workspace.getActiveFile?.() || null;
         if (!sel) {
           menu.addSeparator();
+          this.addTaxonomyCardSubmenu(menu, editor);
+          this.addNoteFontSubmenu(menu, activeFile);
           menu.addItem((item) =>
             item
               .setTitle("📊 Taxonomy Digest: Extract / Filter Coded Passages")
               .onClick(() => this.openTaxonomyDigest(editor))
           );
+          menu.addItem((item) =>
+            item
+              .setTitle("📋 Copy Note for Zotero (Keep Colors)")
+              .onClick(() => this.copyMarkdownForZotero(editor))
+          );
           const bridge = this.getTriageBridge();
-          const activeFile = this.app.workspace.getActiveFile?.();
           if (bridge && activeFile instanceof TFile && activeFile.extension === "md") {
             menu.addItem((item) =>
               item
@@ -3862,31 +4146,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         }
 
         menu.addSeparator();
-        menu.addItem((item) => {
-          item.setTitle("📊 Insert Taxonomy Card");
-          const sub = item.setSubmenu();
-          sub.addItem((si) =>
-            si
-              .setTitle("🖼️ Visual Summary Card (Compact SVG Image)")
-              .onClick(() => this.insertTaxonomyCard(editor, "summary-svg"))
-          );
-          sub.addItem((si) =>
-            si
-              .setTitle("📝 Visual Summary Boxes (Editable Markdown)")
-              .onClick(() => this.insertTaxonomyCard(editor, "summary-boxes"))
-          );
-          sub.addSeparator();
-          sub.addItem((si) =>
-            si
-              .setTitle("🎨 Compact Color Key Card (SVG Image)")
-              .onClick(() => this.insertTaxonomyCard(editor, "key-svg"))
-          );
-          sub.addItem((si) =>
-            si
-              .setTitle("📋 Color Key Table (Markdown)")
-              .onClick(() => this.insertTaxonomyCard(editor, "key-table"))
-          );
-        });
+        this.addTaxonomyCardSubmenu(menu, editor);
+        this.addNoteFontSubmenu(menu, activeFile);
         menu.addItem((item) =>
           item
             .setTitle(sel.trim() ? "📋 Copy Selection for Zotero (Keep Colors)" : "📋 Copy Note for Zotero (Keep Colors)")
@@ -4055,6 +4316,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this._fmtEl.remove();
       this._fmtEl = null;
     }
+    if (this._fontFlyoutEl) {
+      this._fontFlyoutEl.remove();
+      this._fontFlyoutEl = null;
+    }
     if (this._cardPopEl) {
       this._cardPopEl.remove();
       this._cardPopEl = null;
@@ -4091,9 +4356,48 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     return null;
   }
 
-  showFloatingBar(ed, cmView, noteLeaf) {
+  getCaretOrSelectionRect(cmView, fallbackPt = null) {
+    const selRect = this.getSelectionRect(cmView);
+    if (selRect) return selRect;
+    try {
+      if (cmView && typeof cmView.coordsAtPos === "function" && cmView.state?.selection?.main) {
+        const head = cmView.state.selection.main.head;
+        const c = cmView.coordsAtPos(head);
+        if (c) {
+          return {
+            left: c.left,
+            right: c.right || c.left + 2,
+            top: c.top,
+            bottom: c.bottom || c.top + 18,
+            width: Math.max(2, (c.right || c.left + 2) - c.left),
+            height: Math.max(16, (c.bottom || c.top + 18) - c.top),
+          };
+        }
+      }
+    } catch (_) {}
+    if (fallbackPt && Number.isFinite(fallbackPt.x) && Number.isFinite(fallbackPt.y)) {
+      return { left: fallbackPt.x, right: fallbackPt.x + 2, top: fallbackPt.y - 8, bottom: fallbackPt.y + 10, width: 2, height: 18 };
+    }
+    return null;
+  }
+
+  openFloatingBarAtCursor(fallbackPt = null, explicitLeaf = null) {
+    const leaf = explicitLeaf || this.app.workspace.getMostRecentLeaf?.() || null;
+    const ed = (leaf ? this.getEditorApiForLeaf(leaf) : null) || this.getActiveEditorAnyView();
+    if (!ed) {
+      new Notice("Focus an editable note first to open the floating palette.");
+      return false;
+    }
+    const cmView = ed?.cm || leaf?.view?.editor?.cm || leaf?.view?.editor?.editor?.cm;
+    const rect = this.getCaretOrSelectionRect(cmView, fallbackPt);
+    if (!rect) return false;
+    this.showFloatingBar(ed, cmView, leaf, { forceRect: rect });
+    return true;
+  }
+
+  showFloatingBar(ed, cmView, noteLeaf, { forceRect = null } = {}) {
     this.hideFloatingBar();
-    const rect = this.getSelectionRect(cmView);
+    const rect = forceRect || this.getSelectionRect(cmView);
     if (!rect) return;
 
     const bar = document.createElement("div");
@@ -4105,7 +4409,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       e.stopPropagation();
     });
 
+    const closeFontFlyout = () => {
+      if (this._fontFlyoutEl) {
+        this._fontFlyoutEl.remove();
+        this._fontFlyoutEl = null;
+      }
+      this._fmtEl?.querySelector?.(".tnt-font-trigger")?.classList?.remove("is-active");
+    };
+
     const closeFmt = () => {
+      closeFontFlyout();
       if (this._fmtEl) {
         this._fmtEl.remove();
         this._fmtEl = null;
@@ -4309,6 +4622,111 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         });
         pop.appendChild(btn);
       }
+
+      const sepFont = document.createElement("div");
+      sepFont.className = "tnt-fmt-sep";
+      pop.appendChild(sepFont);
+
+      const fontTrigger = document.createElement("button");
+      fontTrigger.type = "button";
+      fontTrigger.className = "tnt-fmt-item tnt-font-trigger";
+      const fLeft = document.createElement("span");
+      fLeft.textContent = "🔤 Note Font";
+      const fRight = document.createElement("span");
+      fRight.className = "tnt-fmt-arrow";
+      fRight.textContent = "▸";
+      fontTrigger.append(fLeft, fRight);
+
+      const openFontFlyout = () => {
+        if (this._fontFlyoutEl) {
+          closeFontFlyout();
+          return;
+        }
+        const fly = document.createElement("div");
+        fly.className = "tnt-font-flyout";
+        fly.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        });
+        const activeFile = noteLeaf?.view?.file || this.app.workspace.getActiveFile?.() || null;
+        const filePath = activeFile?.path || "";
+        let scope = filePath ? "note" : "all";
+
+        const renderFly = () => {
+          fly.textContent = "";
+          const head = document.createElement("div");
+          head.className = "tnt-font-fly-head";
+          const seg = document.createElement("span");
+          seg.className = "tnt-font-seg";
+          for (const [id, lbl] of [
+            ["note", "This Note"],
+            ["all", "All Notes"],
+          ]) {
+            const sb = document.createElement("button");
+            sb.type = "button";
+            sb.className = "tnt-font-seg-btn" + (scope === id ? " is-active" : "");
+            sb.textContent = lbl;
+            sb.disabled = id === "note" && !filePath;
+            sb.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              scope = id;
+              renderFly();
+            });
+            seg.appendChild(sb);
+          }
+          head.appendChild(seg);
+          fly.appendChild(head);
+
+          const eff = scope === "note" ? this.getNoteFontForFile(filePath).family : this.sanitizeFontStack(this.settings.noteFontFamily);
+          for (const cf of CURATED_FONTS) {
+            const opt = document.createElement("button");
+            opt.type = "button";
+            opt.className = "tnt-font-opt" + (eff === cf.value ? " is-active" : "");
+            if (cf.value) opt.style.fontFamily = cf.value;
+            opt.textContent = `${eff === cf.value ? "✓ " : ""}${cf.label}`;
+            opt.addEventListener("click", async (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (scope === "all" || !filePath) {
+                this.settings.noteFontFamily = cf.value;
+                if (filePath && this.settings.perNoteFonts?.[filePath]) {
+                  delete this.settings.perNoteFonts[filePath];
+                }
+                await this.saveSettings();
+                this.injectDynamicStyles();
+                this.syncAllLeafNoteFonts();
+                new Notice(`🔤 Default note font: ${cf.label}`);
+              } else {
+                await this.setPerNoteFont(filePath, cf.value);
+                new Notice(`🔤 Note font (${activeFile?.basename || "this note"}): ${cf.label}`);
+              }
+              this.hideFloatingBar();
+            });
+            fly.appendChild(opt);
+          }
+        };
+        renderFly();
+        document.body.appendChild(fly);
+        fontTrigger.classList.add("is-active");
+        const fr = fontTrigger.getBoundingClientRect();
+        const pr = pop.getBoundingClientRect();
+        const fw = fly.offsetWidth || 206;
+        const fh = fly.offsetHeight || 290;
+        let fLeftPos = pr.right + 6;
+        if (fLeftPos + fw > window.innerWidth - 8) fLeftPos = Math.max(8, pr.left - fw - 6);
+        let fTopPos = fr.top - 12;
+        if (fTopPos + fh > window.innerHeight - 8) fTopPos = Math.max(8, window.innerHeight - fh - 8);
+        fly.style.left = `${Math.round(fLeftPos)}px`;
+        fly.style.top = `${Math.round(fTopPos)}px`;
+        this._fontFlyoutEl = fly;
+      };
+      fontTrigger.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openFontFlyout();
+      });
+      pop.appendChild(fontTrigger);
 
       const sep2 = document.createElement("div");
       sep2.className = "tnt-fmt-sep";
@@ -5003,6 +5421,29 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
       bar.appendChild(eyeBtn);
 
+      if (this.hasManualStyleMarkup(rawSel)) {
+        const layManBtn = document.createElement("button");
+        layManBtn.type = "button";
+        const isPerm = !!this.settings.aiPermitLayering;
+        layManBtn.className = "tnt-ai-chip" + (isPerm ? " is-cross" : "");
+        layManBtn.textContent = isPerm ? "🔀 Layer: On" : "🔀 Layer: Off";
+        setZingTip(
+          layManBtn,
+          isPerm
+            ? "Permit Layering ON — AI layers orthogonally over existing manual highlights without altering them (click to skip manual highlights instead)"
+            : "Manual highlights are currently skipped — click to enable orthogonal AI layering over existing manual highlights"
+        );
+        layManBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.settings.aiPermitLayering = !this.settings.aiPermitLayering;
+          this.saveSettings();
+          renderAiContents();
+          this.positionAiBar(bar, rect, viewport);
+        });
+        bar.appendChild(layManBtn);
+      }
+
       if (this.hasAiMarkup(rawSel)) {
         const clrAi = document.createElement("button");
         clrAi.type = "button";
@@ -5059,6 +5500,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const density = overrides?.density || this.settings.aiDefaultDensity || "balanced";
     const layeredMode = overrides?.layeredMode || this.settings.aiLayeredMode || "same-color";
     const includeTooltips = this.settings.aiIncludeTooltips !== false;
+    const permitLayeringOnManual =
+      overrides?.permitLayeringOnManual != null ? Boolean(overrides.permitLayeringOnManual) : !!this.settings.aiPermitLayering;
     const isZfNote = noteLeaf?.view?.getViewType?.() === ZF_NOTE_VIEW;
     const fmtPref = this.settings.highlightFormat || "auto";
     const highlightFormat = fmtPref === "span" || (fmtPref === "auto" && isZfNote) ? "span" : "mark";
@@ -5112,6 +5555,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         density,
         layeredMode,
         includeTooltips,
+        permitLayeringOnManual,
         highlightFormat,
         backgroundAlpha: this.settings.backgroundAlpha || "80",
         isWholeNote: false,
@@ -5288,10 +5732,32 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
-      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor");
       const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
       if (!cmEl && !previewEl) return;
+
+      // Collision-free Ctrl+Shift+Click at cursor: invoke floating palette even with zero text selected
+      if (
+        cmEl &&
+        evt.type === "mouseup" &&
+        evt.button === 0 &&
+        evt.ctrlKey &&
+        evt.shiftKey &&
+        !evt.altKey &&
+        !evt.metaKey &&
+        this.settings.ctrlShiftClickPalette !== false
+      ) {
+        const noteLeaf = this.findNoteLeafForElement(cmEl);
+        if (noteLeaf) {
+          if (this._barTimer) window.clearTimeout(this._barTimer);
+          this._barTimer = window.setTimeout(() => {
+            this._barTimer = null;
+            this.openFloatingBarAtCursor({ x: evt.clientX, y: evt.clientY }, noteLeaf);
+          }, 25);
+          return;
+        }
+      }
 
       if (previewEl) {
         if (!this.settings.showPronounce) return;
@@ -5345,7 +5811,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "mousedown",
       (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },
@@ -5355,7 +5821,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "keydown",
       (evt) => {
-        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl)) this.hideFloatingBar({ forceAi: true });
+        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl)) this.hideFloatingBar({ forceAi: true });
       },
       true
     );
@@ -5363,14 +5829,21 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "scroll",
       (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },
       true
     );
     this.registerDomEvent(window, "blur", () => this.hideFloatingBar());
-    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.hideFloatingBar()));
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => {
+        this.hideFloatingBar();
+        this.syncAllLeafNoteFonts();
+      })
+    );
+    this.registerEvent(this.app.workspace.on("file-open", () => this.syncAllLeafNoteFonts()));
+    this.syncAllLeafNoteFonts();
   }
 
   // ── 5-Tier Studio Audio Pronunciation Engine ───────────────────────────────
