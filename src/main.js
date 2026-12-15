@@ -90,6 +90,7 @@ const DEFAULT_SETTINGS = {
   aiLayeredMode: "same-color", // "same-color" | "cross-code"
   aiDefaultDensity: "balanced", // "sparse" | "balanced" | "thorough"
   aiIncludeTooltips: true,
+  aiShowStylePreview: true,
 };
 
 function getEnabledModesFromSettings(settings) {
@@ -1933,6 +1934,16 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
+    new Setting(containerEl)
+      .setName("Auto-show live style sample card below Zing bar")
+      .setDesc("Displays a miniature frosted-glass preview in your real palette colors whenever the Zing bar opens or you cycle Style / Layered / Density, auto-fading after 7s (pauses on hover).")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.aiShowStylePreview !== false).onChange(async (val) => {
+          this.plugin.settings.aiShowStylePreview = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
     // ── 4. Palette codebook, sync & reset ───────────────────────────────────
     new Setting(containerEl).setName("Shareable codebook, sync & reset").setHeading();
 
@@ -3173,12 +3184,29 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   // ── 3-Mode Floating Selection Palette + Aa Formatting Popover ──────────────
+  hideAiPreview() {
+    if (this._aiPreviewFadeTimer) {
+      window.clearTimeout(this._aiPreviewFadeTimer);
+      this._aiPreviewFadeTimer = null;
+    }
+    if (this._aiPreviewRemoveTimer) {
+      window.clearTimeout(this._aiPreviewRemoveTimer);
+      this._aiPreviewRemoveTimer = null;
+    }
+    if (this._aiPreviewEl) {
+      this._aiPreviewEl.remove();
+      this._aiPreviewEl = null;
+    }
+    this._aiBarEl?.querySelector?.(".tnt-ai-eye")?.classList?.remove("is-open");
+  }
+
   hideAiBar({ force = false } = {}) {
     if (this._aiBusy && !force) return;
     if (this._aiToastTimer) {
       window.clearTimeout(this._aiToastTimer);
       this._aiToastTimer = null;
     }
+    this.hideAiPreview();
     if (this._aiBarEl) {
       this._aiBarEl.remove();
       this._aiBarEl = null;
@@ -3570,6 +3598,206 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     bar.style.top = `${Math.round(top)}px`;
   }
 
+  positionAiPreviewCard(card, bar) {
+    if (!card || !bar) return;
+    const br = bar.getBoundingClientRect();
+    const cw = card.offsetWidth || 372;
+    const ch = card.offsetHeight || 96;
+    const cx = br.left + br.width / 2 - cw / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - cw - 8, cx));
+    let top = br.bottom + 7;
+    if (top + ch > window.innerHeight - 8) {
+      top = Math.max(8, br.top - ch - 7);
+    }
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+  }
+
+  showAiStylePreviewCard(bar, { autoFadeMs = 7000 } = {}) {
+    if (!bar) return;
+    this.hideAiPreview();
+
+    const style = this.settings.aiDefaultStyle || "layered";
+    const layeredMode = this.settings.aiLayeredMode || "same-color";
+    const density = this.settings.aiDefaultDensity || "balanced";
+    const visible = this.getVisibleSlots();
+    const slotA = visible[0] || DEFAULT_SLOTS[0];
+    const slotB = visible[3] || visible[1] || DEFAULT_SLOTS[4];
+    const slotC = visible[2] || visible[1] || DEFAULT_SLOTS[2];
+
+    const hexRgba = (hex, a) => {
+      const c = String(hex || "#FFD400").replace("#", "");
+      if (c.length !== 6) return `rgba(255, 212, 0, ${a})`;
+      return `rgba(${parseInt(c.slice(0, 2), 16)}, ${parseInt(c.slice(2, 4), 16)}, ${parseInt(c.slice(4, 6), 16)}, ${a})`;
+    };
+
+    const card = document.createElement("div");
+    card.className = "tnt-ai-preview-card";
+    card.setAttribute("role", "status");
+    card.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    const head = document.createElement("div");
+    head.className = "tnt-ai-preview-head";
+    const kicker = document.createElement("span");
+    kicker.className = "tnt-ai-preview-kicker";
+    const modeDesc =
+      style === "layered"
+        ? layeredMode === "cross-code"
+          ? `✨ Layered · ⇄ Cross-Code · ${density}`
+          : `✨ Layered · == Same-Color · ${density}`
+        : `${style === "highlight" ? "🖍️ Highlight" : style === "text" ? "🎨 Text Color" : "🖊️ Underline"} · ${density}`;
+    kicker.textContent = `Style Sample — ${modeDesc}`;
+    head.appendChild(kicker);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "tnt-ai-dismiss";
+    closeBtn.textContent = "×";
+    closeBtn.title = "Hide sample preview";
+    closeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideAiPreview();
+    });
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+
+    const body = document.createElement("div");
+    body.className = "tnt-ai-preview-body";
+    const makeSpan = (parent, text, slot, role) => {
+      const sp = document.createElement("span");
+      sp.className = "tnt-ai-prev-span";
+      sp.textContent = text;
+      const hx = validHex(slot?.hex, "#FFD400");
+      if (role === "hl" || role === "layered-base") {
+        sp.classList.add("is-hl");
+        sp.style.backgroundColor = hexRgba(hx, 0.28);
+      } else if (role === "text") {
+        sp.classList.add("is-text");
+        sp.style.color = hx;
+      } else if (role === "ul") {
+        sp.classList.add("is-ul");
+        sp.style.borderBottom = `2px solid ${hx}`;
+      }
+      sp.title = `${slot?.name || "Slot"} — ${slot?.label || ""}`;
+      parent.appendChild(sp);
+      return sp;
+    };
+
+    body.appendChild(document.createTextNode("In this study, "));
+    if (style === "layered") {
+      const outer = makeSpan(body, "", slotA, "layered-base");
+      outer.appendChild(document.createTextNode("provenance cues "));
+      makeSpan(
+        outer,
+        layeredMode === "cross-code" ? "shape empirical trust" : "shape authenticity judgments",
+        layeredMode === "cross-code" ? slotB : slotA,
+        "ul"
+      );
+      outer.appendChild(document.createTextNode(" across observers"));
+    } else {
+      makeSpan(
+        body,
+        "provenance cues shape authenticity judgments",
+        slotA,
+        style === "highlight" ? "hl" : style === "text" ? "text" : "ul"
+      );
+    }
+
+    if (density === "sparse") {
+      body.appendChild(document.createTextNode(", while qualitative field studies remain under-explored."));
+    } else if (density === "balanced") {
+      body.appendChild(document.createTextNode(", while "));
+      makeSpan(
+        body,
+        "qualitative field studies remain scarce",
+        slotC,
+        style === "highlight" || style === "layered" ? "hl" : style === "text" ? "text" : "ul"
+      );
+      body.appendChild(document.createTextNode(" across domains."));
+    } else {
+      body.appendChild(document.createTextNode(" ("));
+      makeSpan(
+        body,
+        "N = 240, p < .01",
+        slotB,
+        style === "text" ? "text" : style === "underline" ? "ul" : "hl"
+      );
+      body.appendChild(document.createTextNode("), yet "));
+      makeSpan(
+        body,
+        "longitudinal replication remains absent",
+        slotC,
+        style === "highlight" || style === "layered" ? "hl" : style === "text" ? "text" : "ul"
+      );
+      body.appendChild(document.createTextNode("."));
+    }
+    card.appendChild(body);
+
+    const foot = document.createElement("div");
+    foot.className = "tnt-ai-preview-foot";
+    const shownKeys =
+      density === "sparse" && !(style === "layered" && layeredMode === "cross-code")
+        ? [slotA]
+        : style === "layered" && layeredMode === "cross-code"
+        ? density === "sparse"
+          ? [slotA, slotB]
+          : [slotA, slotB, slotC]
+        : density === "thorough"
+        ? [slotA, slotB, slotC]
+        : [slotA, slotC];
+    const seenSlots = new Set();
+    for (const s of shownKeys) {
+      if (!s || seenSlots.has(s.num)) continue;
+      seenSlots.add(s.num);
+      const item = document.createElement("span");
+      item.className = "tnt-ai-prev-key";
+      const dot = document.createElement("span");
+      dot.className = "tnt-ai-prev-dot";
+      dot.style.backgroundColor = validHex(s.hex, "#FFD400");
+      item.appendChild(dot);
+      item.appendChild(document.createTextNode(s.name || `Slot ${s.num}`));
+      foot.appendChild(item);
+    }
+    card.appendChild(foot);
+
+    const scheduleFade = (ms) => {
+      if (this._aiPreviewFadeTimer) window.clearTimeout(this._aiPreviewFadeTimer);
+      if (this._aiPreviewRemoveTimer) window.clearTimeout(this._aiPreviewRemoveTimer);
+      if (!ms || ms <= 0) return;
+      this._aiPreviewFadeTimer = window.setTimeout(() => {
+        if (this._aiPreviewEl !== card) return;
+        card.classList.add("is-fading");
+        this._aiPreviewRemoveTimer = window.setTimeout(() => {
+          if (this._aiPreviewEl === card) this.hideAiPreview();
+        }, 360);
+      }, ms);
+    };
+    const pauseFade = () => {
+      if (this._aiPreviewFadeTimer) {
+        window.clearTimeout(this._aiPreviewFadeTimer);
+        this._aiPreviewFadeTimer = null;
+      }
+      if (this._aiPreviewRemoveTimer) {
+        window.clearTimeout(this._aiPreviewRemoveTimer);
+        this._aiPreviewRemoveTimer = null;
+      }
+      card.classList.remove("is-fading");
+    };
+
+    card.addEventListener("mouseenter", pauseFade);
+    card.addEventListener("mouseleave", () => scheduleFade(3500));
+
+    document.body.appendChild(card);
+    this._aiPreviewEl = card;
+    this.positionAiPreviewCard(card, bar);
+    bar.querySelector(".tnt-ai-eye")?.classList?.add("is-open");
+    scheduleFade(autoFadeMs);
+  }
+
   showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel, { expanded = null } = {}) {
     this.hideAiBar({ force: true });
     const bridge = this.getTriageBridge();
@@ -3582,6 +3810,22 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     bar.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
+    });
+    bar.addEventListener("mouseenter", () => {
+      if (this._aiPreviewFadeTimer) {
+        window.clearTimeout(this._aiPreviewFadeTimer);
+        this._aiPreviewFadeTimer = null;
+      }
+      this._aiPreviewEl?.classList?.remove("is-fading");
+    });
+    bar.addEventListener("mouseleave", () => {
+      if (this._aiPreviewEl && !this._aiPreviewFadeTimer) {
+        this._aiPreviewFadeTimer = window.setTimeout(() => {
+          if (!this._aiPreviewEl) return;
+          this._aiPreviewEl.classList.add("is-fading");
+          this._aiPreviewRemoveTimer = window.setTimeout(() => this.hideAiPreview(), 360);
+        }, 4000);
+      }
     });
 
     let isExpanded = expanded !== null ? Boolean(expanded) : (this.settings.aiBarMode || "full") !== "pill";
@@ -3597,6 +3841,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       { id: "balanced", label: "Balanced", title: "Balanced (~30–45% · crisp visual hierarchy)" },
       { id: "thorough", label: "Thorough", title: "Thorough (~50–65% · dense qualitative coding)" },
     ];
+
+    const refreshPreviewIfEnabled = ({ forceShow = false } = {}) => {
+      if (!isExpanded) return;
+      if (forceShow || this._aiPreviewEl || this.settings.aiShowStylePreview !== false) {
+        this.showAiStylePreviewCard(bar, { autoFadeMs: 7000 });
+      }
+    };
 
     const renderAiContents = () => {
       while (bar.firstChild) bar.removeChild(bar.firstChild);
@@ -3615,12 +3866,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           isExpanded = true;
           renderAiContents();
           this.positionAiBar(bar, rect);
+          refreshPreviewIfEnabled();
         };
         pill.addEventListener("click", openFull);
         pill.addEventListener("mouseenter", () => {
           isExpanded = true;
           renderAiContents();
           this.positionAiBar(bar, rect);
+          refreshPreviewIfEnabled();
         });
         bar.appendChild(pill);
         return;
@@ -3657,6 +3910,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.saveSettings();
         renderAiContents();
         this.positionAiBar(bar, rect);
+        refreshPreviewIfEnabled({ forceShow: true });
       });
       bar.appendChild(styleBtn);
 
@@ -3675,6 +3929,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           this.saveSettings();
           renderAiContents();
           this.positionAiBar(bar, rect);
+          refreshPreviewIfEnabled({ forceShow: true });
         });
         bar.appendChild(layerBtn);
       }
@@ -3692,8 +3947,22 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.saveSettings();
         renderAiContents();
         this.positionAiBar(bar, rect);
+        refreshPreviewIfEnabled({ forceShow: true });
       });
       bar.appendChild(denBtn);
+
+      const eyeBtn = document.createElement("button");
+      eyeBtn.type = "button";
+      eyeBtn.className = "tnt-ai-chip tnt-ai-eye" + (this._aiPreviewEl ? " is-open" : "");
+      eyeBtn.textContent = "👁";
+      eyeBtn.title = "Show or hide live style sample preview card";
+      eyeBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this._aiPreviewEl) this.hideAiPreview();
+        else this.showAiStylePreviewCard(bar, { autoFadeMs: 9000 });
+      });
+      bar.appendChild(eyeBtn);
 
       if (this.hasAiMarkup(rawSel)) {
         const clrAi = document.createElement("button");
@@ -3715,6 +3984,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     document.body.appendChild(bar);
     this.positionAiBar(bar, rect);
     this._aiBarEl = bar;
+    if (isExpanded && this.settings.aiShowStylePreview !== false) {
+      this.showAiStylePreviewCard(bar, { autoFadeMs: 7000 });
+    }
   }
 
   computeEndPosForInsertedText(fromPos, text) {
@@ -4034,7 +4306,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "mousedown",
       (evt) => {
-        if ((this._barEl || this._aiBarEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },
@@ -4044,7 +4316,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "keydown",
       (evt) => {
-        if (evt.key === "Escape" && (this._barEl || this._aiBarEl)) this.hideFloatingBar({ forceAi: true });
+        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl)) this.hideFloatingBar({ forceAi: true });
       },
       true
     );
@@ -4052,7 +4324,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "scroll",
       (evt) => {
-        if ((this._barEl || this._aiBarEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },

@@ -436,27 +436,31 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
   border-color: rgba(134, 239, 172, 0.72);
 }
 
-.tnt-ai-zing-btn {
+body .tnt-ai-bar button.tnt-ai-zing-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
+  padding: 3px 11px;
   height: 24px;
   border-radius: 999px;
-  border: 1px solid rgba(125, 211, 252, 0.78);
-  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
-  color: #06131f;
+  border: 1px solid rgba(125, 211, 252, 0.72);
+  background: linear-gradient(135deg, #1d4ed8, #0284c7);
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.38);
 }
 
-.tnt-ai-zing-btn:hover {
-  background: linear-gradient(135deg, #38bdf8, #7dd3fc);
+body .tnt-ai-bar button.tnt-ai-zing-btn:hover {
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  border-color: rgba(186, 230, 253, 0.9);
+  color: #ffffff;
 }
 
-.tnt-ai-chip {
+body .tnt-ai-bar button.tnt-ai-chip {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
@@ -469,21 +473,39 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: none;
 }
 
-.tnt-ai-chip:hover {
+body .tnt-ai-bar button.tnt-ai-chip:hover {
   border-color: rgba(56, 189, 248, 0.65);
   background: var(--background-modifier-hover);
 }
 
-.tnt-ai-chip.is-cross {
+body .tnt-ai-bar button.tnt-ai-chip.is-cross {
   border-color: rgba(192, 132, 252, 0.62);
-  background: rgba(153, 86, 190, 0.18);
+  background: rgba(153, 86, 190, 0.22);
+  color: var(--text-normal);
 }
 
-.tnt-ai-chip.tnt-ai-clear {
+body .tnt-ai-bar button.tnt-ai-chip.tnt-ai-eye.is-open {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(14, 165, 233, 0.2);
+}
+
+body .tnt-ai-bar button.tnt-ai-chip.tnt-ai-clear {
   border-color: rgba(248, 113, 113, 0.45);
   color: var(--text-error);
+}
+
+.tnt-ai-bar.is-done button.tnt-ai-chip {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(134, 239, 172, 0.48);
+  color: #ecfdf5;
+}
+
+.tnt-ai-bar.is-done button.tnt-ai-chip:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(134, 239, 172, 0.78);
 }
 
 .tnt-ai-status-text {
@@ -506,4 +528,85 @@ body .tnt-floating-bar button.tnt-action.tnt-read-pron {
 
 .tnt-ai-dismiss:hover {
   opacity: 1;
+}
+
+/* Auto-Displayed Live Style Sample Pop-Out Card Below Zing Bar */
+.tnt-ai-preview-card {
+  position: fixed;
+  z-index: 9997;
+  width: 372px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.35s ease, transform 0.25s ease;
+}
+
+.tnt-ai-preview-card.is-fading {
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+}
+
+.tnt-ai-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tnt-ai-preview-kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #38bdf8;
+}
+
+.tnt-ai-preview-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-normal);
+}
+
+.tnt-ai-preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.tnt-ai-prev-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tnt-ai-prev-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.tnt-ai-prev-span.is-hl {
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+
+.tnt-ai-prev-span.is-text {
+  font-weight: 500;
+}
+
+.tnt-ai-prev-span.is-ul {
+  padding-bottom: 1px;
 }

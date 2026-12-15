@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 — 2026-12-15
+
+- **High-Contrast `✨ Zing` Button & Auto-Displayed Live Style Sample Preview Card:**
+  - Upgraded `✨ Zing` button styling to high-specificity deep sapphire-cobalt gradient (`#1d4ed8` → `#0284c7`) with crisp white text (`#ffffff`) so Obsidian's default theme button styles never wash out button contrast.
+  - Added an **Auto-Displayed Frosted-Glass Live Style Sample Card** directly below the Zing strip that immediately renders a real-color miniature example in your active custom taxonomy palette whenever the Zing bar opens or you cycle **Style** (`Layered` / `Highlight` / `Text` / `Underline`), **Layered Mode** (`== Same-Color` / `⇄ Cross-Code`), or **Density** (`Sparse` / `Balanced` / `Thorough`). Auto-fades gracefully after ~7s (pauses on hover over either bar or sample card), plus an on-demand **`👁`** toggle button and Settings toggle (`aiShowStylePreview`).
+
 ## 1.6.0 — 2026-12-15
 
 - **Frosted-Glass Below-Selection AI Semantic Highlighting ("Zing!") Strip (Passive Bridge to `Taxonomy PDF Triage ≥ 1.8.0`, Zero Hard Dependency):**
