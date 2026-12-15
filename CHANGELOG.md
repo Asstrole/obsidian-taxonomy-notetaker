@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0 — 2026-12-15
+
+- **1-Click `📊 Insert Taxonomy Card` Button (On-the-Fly Compact SVG Image Cards & Editable Markdown Boxes):**
+  - Added a toggleable **`📊`** tool button (`showCardButton`, default `true`) to the floating selection palette (plus editor right-click **`📊 Insert Taxonomy Card`** submenu and Command Palette commands) opening a frosted-glass popover with a live **`🌙 Dark` / `☀️ Light`** card theme toggle and 4 instant insertions:
+    1. **`🖼️ Visual Summary Card (Compact SVG)`** — generates a crisp, rounded vector card on the fly grouped by your active custom taxonomy colors (with header chrome dots, category count badges, left accent bars, and balanced 2-column symmetry), saves it cleanly to your vault (`isDesktopOnly: false`, Desktop & Mobile safe), and embeds `![[...svg]]` non-destructively right below your selection or cursor.
+    2. **`📝 Visual Summary Boxes (Markdown)`** — inserts editable `[!tnt-1..9]` color-coded summary callouts.
+    3. **`🎨 Compact Color Key Card (SVG)`** — generates a sleek vector visual legend card of your currently enabled palette slots, shortcuts, and meanings.
+    4. **`📋 Color Key Table (Markdown)`** — inserts the editable Markdown shortcut & meaning legend table.
+- **Cross-App Copy for Zotero (Preserves Colors):**
+  - Added **`📋 Copy Selection / Note for Zotero (Keep Colors)`** to the editor right-click menu, converting `<mark class="hl-...">`, `<span style="color:...">`, `<span style="background-color:...">`, and `<u style="text-decoration-color:...">` into Zotero 7 ProseMirror-native `text/html` clipboard payloads so pasting into Zotero keeps 100% of highlights, text colors, and underlines.
+- **Ctrl+A / Tall Selection Docking & Unified Obsidian Tooltips:**
+  - Upgraded floating Manual Bar & AI Zing Bar positioning with viewport-aware `Ctrl+A` / tall-selection docking (Manual Bar docks top, Zing Bar docks bottom with Sample Card flipping above and a hard bounding-box collision guard).
+  - Replaced native browser `title` tooltips with Obsidian `aria-label` + `data-tooltip-position="top"` across BOTH floating bars so only Obsidian's sleek dark multiline tooltip renders (zero double/overlapping tooltips).
+
 ## 1.6.1 — 2026-12-15
 
 - **High-Contrast `✨ Zing` Button & Auto-Displayed Live Style Sample Preview Card:**

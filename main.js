@@ -78,6 +78,7 @@ const DEFAULT_SETTINGS = {
   showFormatMenu: true,
   showHeadwordButton: true,
   showClearButton: true,
+  showCardButton: true,
   headwordColor: "#2EA8E5",
   showPronounce: true,
   pronunciationAccent: "us", // "us" | "gb"
@@ -116,6 +117,7 @@ function computeFloatingBarLayout(settings) {
   if (s.showFormatMenu !== false) tools.push("format");
   if (s.showHeadwordButton !== false) tools.push("headword");
   if (s.showClearButton !== false) tools.push("clear");
+  if (s.showCardButton !== false) tools.push("card");
   if (s.showPronounce !== false) tools.push("pronounce");
 
   const hasLeftContent = showModeSwitcher || visibleSlots.length > 0 || showSoftSwatch;
@@ -394,6 +396,541 @@ function buildStandaloneExcalidrawBento(title, groups, { theme = "dark", sourceN
   if (linkEntries.length) parts.push("## Element Links", linkEntries.join("\n\n"), "");
   parts.push("%%", "## Drawing", "```json", JSON.stringify(drawing, null, 2), "```", "%%", "");
   return { markdown: parts.join("\n"), elements, drawing };
+}
+
+function escapeSvgXml(str) {
+  return String(str || "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function stripLeadingCardEmoji(str) {
+  return String(str || "")
+    .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, "")
+    .trim();
+}
+
+function mixHexColor(hexA, hexB, weightA) {
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  const w = Math.max(0, Math.min(1, Number(weightA)));
+  const toH = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return "#" + toH(r1 * w + r2 * (1 - w)) + toH(g1 * w + g2 * (1 - w)) + toH(b1 * w + b2 * (1 - w));
+}
+
+function resolveCardColors(rawHex, isLight) {
+  const hex = validHex(rawHex, "#64748B");
+  const isNearWhite = hexLuminance(hex) > 0.85;
+  const stroke = isLight && isNearWhite ? "#64748B" : hex;
+  const fill = isLight && isNearWhite ? "#64748B" : hex;
+  const accentText = isLight
+    ? isNearWhite
+      ? "#334155"
+      : mixHexColor(hex, "#0f172a", 0.56)
+    : isNearWhite
+    ? "#f1f5f9"
+    : mixHexColor(hex, "#ffffff", 0.62);
+  return { hex, stroke, fill, accentText };
+}
+
+function wrapSvgCardLines(text, maxChars, maxLines = 3) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const cap = Math.max(12, Math.floor(maxChars));
+  const words = clean.split(" ");
+  const lines = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    let w = words[i];
+    if (w.length > cap) {
+      if (cur) {
+        lines.push(cur);
+        cur = "";
+      }
+      while (w.length > cap) {
+        lines.push(w.slice(0, cap - 1) + "-");
+        w = w.slice(cap - 1);
+      }
+      cur = w;
+    } else if (!cur) {
+      cur = w;
+    } else if (cur.length + 1 + w.length <= cap) {
+      cur += " " + w;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+    if (lines.length >= maxLines) break;
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines) {
+    const joined = lines.join(" ");
+    if (joined.length < clean.length - 1) {
+      const last = lines[maxLines - 1];
+      lines[maxLines - 1] = (last.length >= cap - 1 ? last.slice(0, cap - 2) : last).replace(/[\s.,;:!?-]+$/, "") + "…";
+    }
+  }
+  return lines;
+}
+
+function groupDigestItemsForCard(items, slots = null, softSlot = null) {
+  const map = new Map();
+  for (const it of items || []) {
+    if (!it || !String(it.text || "").trim()) continue;
+    const gid = String(it.slotId || it.slotNum || it.hex || "custom");
+    if (!map.has(gid)) {
+      map.set(gid, {
+        slotId: gid,
+        slotNum: String(it.slotNum || "custom"),
+        hex: validHex(it.hex, "#64748B"),
+        name: String(it.slotName || "Highlighted"),
+        label: String(it.slotLabel || ""),
+        items: [],
+      });
+    }
+    map.get(gid).items.push({
+      text: String(it.text || "").trim(),
+      comment: String(it.comment || "").trim(),
+      pageLabel: String(it.pageLabel || "").trim(),
+      kind: String(it.kind || "highlight"),
+    });
+  }
+  const order = slotSortOrder(slots, softSlot);
+  return [...map.values()].sort((a, b) => {
+    const ia = order.indexOf(a.slotId);
+    const ib = order.indexOf(b.slotId);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+}
+
+function renderVisualSummaryCardSVG({
+  title = "Visual Taxonomy Summary",
+  groups = [],
+  theme = "dark",
+  subtitle = "",
+  footerText = "",
+  maxItemsPerGroup = 4,
+} = {}) {
+  const isLight = String(theme || "dark").toLowerCase() === "light";
+  const W = 760;
+  const PAD_X = 28;
+  const INNER_W = W - PAD_X * 2; // 704
+  const COL_GAP = 16;
+  const COL_W = Math.floor((INNER_W - COL_GAP) / 2); // 344
+  const ROW_GAP = 14;
+
+  const pal = isLight
+    ? {
+        bg: "#f8fafc",
+        border: "#cbd5e1",
+        chrome: "#eef2f6",
+        chromeLine: "#cbd5e1",
+        chromeText: "#334155",
+        pillBg: "#e2e8f0",
+        pillBorder: "#cbd5e1",
+        pillText: "#0369a1",
+        title: "#0f172a",
+        sub: "#475569",
+        body: "#1e293b",
+        comment: "#475569",
+        page: "#0284c7",
+        footer: "#64748b",
+      }
+    : {
+        bg: "#1f2128",
+        border: "#363945",
+        chrome: "#2a2d35",
+        chromeLine: "#383c48",
+        chromeText: "#c4c8d4",
+        pillBg: "#333642",
+        pillBorder: "#484d5c",
+        pillText: "#9ae0ff",
+        title: "#e6e9f0",
+        sub: "#8b909c",
+        body: "#d4d8e0",
+        comment: "#9da3b0",
+        page: "#58b8ff",
+        footer: "#7E8386",
+      };
+
+  const normGroups = (Array.isArray(groups) ? groups : [])
+    .map((g) => {
+      const rawItems = Array.isArray(g?.items) ? g.items : Array.isArray(g?.quotes) ? g.quotes : [];
+      const hex = validHex(g?.hex || g?.slot?.hex, "#64748B");
+      const name = stripLeadingCardEmoji(g?.name || g?.slot?.name || "Category");
+      const label = String(g?.label || g?.slot?.label || "").trim();
+      return {
+        hex,
+        name: name || "Category",
+        label,
+        items: rawItems
+          .filter((it) => it && String(it.text || "").trim())
+          .map((it) => ({
+            text: String(it.text || "").replace(/\s+/g, " ").trim(),
+            comment: String(it.comment || it.reason || "").replace(/\s+/g, " ").trim(),
+            pageLabel: String(it.pageLabel || it.pageDisplay || "").trim(),
+          })),
+      };
+    })
+    .filter((g) => g.items.length > 0);
+
+  const totalItems = normGroups.reduce((a, g) => a + g.items.length, 0);
+  const dotColors = [
+    normGroups[0]?.hex || "#FF6666",
+    normGroups[1]?.hex || "#FFD400",
+    normGroups[2]?.hex || "#5FB236",
+  ];
+
+  const cleanTitle = stripLeadingCardEmoji(title) || "Taxonomy Summary";
+  const titleLines = wrapSvgCardLines(cleanTitle, 64, 2);
+  const badgeStr =
+    normGroups.length > 0
+      ? `${totalItems} passage${totalItems === 1 ? "" : "s"} · ${normGroups.length} categor${normGroups.length === 1 ? "y" : "ies"}`
+      : "Taxonomy Card";
+  const subStr =
+    subtitle ||
+    (normGroups.length > 0
+      ? `${totalItems} coded passage${totalItems === 1 ? "" : "s"} across ${normGroups.length} taxonomy categor${normGroups.length === 1 ? "y" : "ies"} · Live custom palette colors`
+      : "Highlight or AI Zing passages, then insert a Visual Taxonomy Summary Card");
+
+  const measureBox = (g, boxW) => {
+    const c = resolveCardColors(g.hex, isLight);
+    const countStr = ` (${g.items.length})`;
+    const maxHeadChars = Math.floor((boxW - 60) / 6.7);
+    const availLabel = maxHeadChars - g.name.length - countStr.length - 3;
+    let shortLabel = "";
+    if (g.label && availLabel >= 8) {
+      shortLabel =
+        g.label.length > availLabel
+          ? g.label.slice(0, availLabel - 1).replace(/[\s,;:.-]+$/, "") + "…"
+          : g.label;
+    }
+    let headText = `${g.name}${shortLabel ? ` — ${shortLabel}` : ""}${countStr}`;
+    if (headText.length > maxHeadChars) {
+      const availName = Math.max(8, maxHeadChars - countStr.length - 1);
+      headText = `${g.name.slice(0, availName).replace(/[\s,;:.-]+$/, "")}…${countStr}`;
+    }
+    const bannerW = Math.min(boxW - 28, Math.max(132, Math.round(headText.length * 6.9 + 42)));
+
+    const bodyMaxChars = Math.floor((boxW - 50) / 6.65);
+    const maxLinesPerItem = boxW > 500 ? 2 : 3;
+    const capItems = Math.max(1, Number(maxItemsPerGroup) || 4);
+    const shown = g.items.slice(0, capItems);
+    const overflow = Math.max(0, g.items.length - shown.length);
+
+    const renderedItems = [];
+    let y = 50;
+    for (const it of shown) {
+      const pTag = it.pageLabel ? ` (${/^p\./i.test(it.pageLabel) ? it.pageLabel : `p. ${it.pageLabel}`})` : "";
+      const quoteBody = it.text.length > 185 ? it.text.slice(0, 184).trim() + "…" : it.text;
+      const lines = wrapSvgCardLines(`“${quoteBody}”`, bodyMaxChars, maxLinesPerItem);
+      const itemStartY = y;
+      y += lines.length * 16.5;
+      let commentLines = [];
+      let commentStartY = 0;
+      if (it.comment) {
+        y += 2;
+        commentStartY = y;
+        commentLines = wrapSvgCardLines(`Note: ${it.comment}`, Math.floor((boxW - 66) / 6.1), 2);
+        y += commentLines.length * 14.5;
+      }
+      y += 7;
+      renderedItems.push({ lines, itemStartY, pTag, commentLines, commentStartY });
+    }
+    if (overflow > 0) {
+      y += 14;
+    }
+    const h = Math.max(82, Math.ceil(y + 8));
+    return { g, c, boxW, h, headText, bannerW, renderedItems, overflow };
+  };
+
+  // Build rows matching docs/summary-boxes.svg aesthetic:
+  // 1 group -> full width; odd >=3 -> richest group full width on top + balanced 2-col rows below; even -> 2-col rows
+  const rows = [];
+  if (normGroups.length === 0) {
+    rows.push({ kind: "empty", h: 74 });
+  } else if (normGroups.length === 1) {
+    rows.push({ kind: "full", box: measureBox(normGroups[0], INNER_W) });
+  } else {
+    let rest = normGroups.slice();
+    if (rest.length % 2 === 1) {
+      let bestIdx = 0;
+      for (let i = 1; i < rest.length; i++) {
+        if (rest[i].items.length > rest[bestIdx].items.length) bestIdx = i;
+      }
+      const [hero] = rest.splice(bestIdx, 1);
+      rows.push({ kind: "full", box: measureBox(hero, INNER_W) });
+    }
+    for (let i = 0; i < rest.length; i += 2) {
+      const left = measureBox(rest[i], COL_W);
+      const right = measureBox(rest[i + 1], COL_W);
+      const rowH = Math.max(left.h, right.h);
+      left.h = rowH;
+      right.h = rowH;
+      rows.push({ kind: "pair", left, right, h: rowH });
+    }
+  }
+
+  const headerEndY = 66 + (titleLines.length - 1) * 21 + 22;
+  let curY = headerEndY + 12;
+  const placed = [];
+  for (const r of rows) {
+    placed.push(Object.assign({ y: curY }, r));
+    curY += (r.kind === "full" ? r.box.h : r.h) + ROW_GAP;
+  }
+  const totalH = Math.ceil(curY + 26);
+
+  const renderBoxSvg = (b, x, y) => {
+    const parts = [];
+    parts.push(`  <g transform="translate(${x}, ${y})">`);
+    parts.push(
+      `    <rect width="${b.boxW}" height="${b.h}" rx="8" fill="${b.c.fill}" fill-opacity="${isLight ? "0.09" : "0.11"}" stroke="${b.c.stroke}" stroke-opacity="${isLight ? "0.42" : "0.38"}" stroke-width="1"/>`
+    );
+    parts.push(`    <rect x="0" y="0" width="4" height="${b.h}" rx="2" fill="${b.c.stroke}"/>`);
+    parts.push(
+      `    <rect x="14" y="10" width="${b.bannerW}" height="24" rx="5" fill="${b.c.fill}" fill-opacity="${isLight ? "0.18" : "0.22"}"/>`
+    );
+    parts.push(`    <circle cx="28" cy="22" r="5" fill="${b.c.stroke}"/>`);
+    parts.push(
+      `    <text x="40" y="26.5" font-size="12" font-weight="700" fill="${b.c.accentText}">${escapeSvgXml(b.headText)}</text>`
+    );
+    for (const item of b.renderedItems) {
+      parts.push(`    <circle cx="22" cy="${Math.round(item.itemStartY - 4)}" r="2.5" fill="${b.c.accentText}"/>`);
+      for (let li = 0; li < item.lines.length; li++) {
+        const ly = Math.round(item.itemStartY + li * 16.5);
+        const isLast = li === item.lines.length - 1;
+        const pSpan =
+          isLast && item.pTag
+            ? ` <tspan fill="${pal.page}" font-size="11" font-weight="600">${escapeSvgXml(item.pTag.trim())}</tspan>`
+            : "";
+        parts.push(`    <text x="32" y="${ly}" font-size="11.8" fill="${pal.body}">${escapeSvgXml(item.lines[li])}${pSpan}</text>`);
+      }
+      if (item.commentLines.length) {
+        parts.push(`    <circle cx="38" cy="${Math.round(item.commentStartY - 3)}" r="2" fill="${pal.footer}"/>`);
+        for (let ci = 0; ci < item.commentLines.length; ci++) {
+          const cy = Math.round(item.commentStartY + ci * 14.5);
+          parts.push(
+            `    <text x="47" y="${cy}" font-size="11" font-style="italic" fill="${pal.comment}">${escapeSvgXml(item.commentLines[ci])}</text>`
+          );
+        }
+      }
+    }
+    if (b.overflow > 0) {
+      parts.push(
+        `    <text x="32" y="${b.h - 12}" font-size="10.8" font-style="italic" fill="${pal.comment}">+${b.overflow} more coded passage${b.overflow === 1 ? "" : "s"} in note</text>`
+      );
+    }
+    parts.push("  </g>");
+    return parts.join("\n");
+  };
+
+  const pillW = Math.min(240, Math.max(128, Math.round(badgeStr.length * 6.4 + 26)));
+  const pillX = W - 16 - pillW;
+  const footer = footerText || "Generated on the fly by Taxonomy Note-Taker · Colored dynamically from your active palette";
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${totalH}" viewBox="0 0 ${W} ${totalH}" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">`,
+    `  <rect width="${W}" height="${totalH}" rx="12" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1"/>`,
+    `  <path d="M 12 0 H ${W - 12} A 12 12 0 0 1 ${W} 12 V 40 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="${pal.chrome}"/>`,
+    `  <line x1="0" y1="40" x2="${W}" y2="40" stroke="${pal.chromeLine}" stroke-width="1"/>`,
+    `  <circle cx="22" cy="20" r="6" fill="${dotColors[0]}"/>`,
+    `  <circle cx="40" cy="20" r="6" fill="${dotColors[1]}"/>`,
+    `  <circle cx="58" cy="20" r="6" fill="${dotColors[2]}"/>`,
+    `  <text x="78" y="25" font-size="13" font-weight="600" fill="${pal.chromeText}">Visual Taxonomy Summary</text>`,
+    `  <rect x="${pillX}" y="9" width="${pillW}" height="22" rx="11" fill="${pal.pillBg}" stroke="${pal.pillBorder}" stroke-width="1"/>`,
+    `  <text x="${Math.round(pillX + pillW / 2)}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="${pal.pillText}">${escapeSvgXml(badgeStr)}</text>`,
+    ...titleLines.map(
+      (ln, idx) =>
+        `  <text x="${PAD_X}" y="${66 + idx * 21}" font-size="16.5" font-weight="700" fill="${pal.title}">${escapeSvgXml(ln)}</text>`
+    ),
+    `  <text x="${PAD_X}" y="${headerEndY}" font-size="11.5" fill="${pal.sub}">${escapeSvgXml(subStr)}</text>`,
+  ];
+
+  for (const r of placed) {
+    if (r.kind === "empty") {
+      svg.push(`  <g transform="translate(${PAD_X}, ${r.y})">`);
+      svg.push(`    <rect width="${INNER_W}" height="${r.h}" rx="8" fill="${pal.chrome}" stroke="${pal.border}" stroke-dasharray="4 4"/>`);
+      svg.push(`    <text x="${INNER_W / 2}" y="42" text-anchor="middle" font-size="12.5" fill="${pal.sub}">No color-coded passages yet — highlight or AI Zing text, then insert this card again.</text>`);
+      svg.push("  </g>");
+    } else if (r.kind === "full") {
+      svg.push(renderBoxSvg(r.box, PAD_X, r.y));
+    } else {
+      svg.push(renderBoxSvg(r.left, PAD_X, r.y));
+      svg.push(renderBoxSvg(r.right, PAD_X + COL_W + COL_GAP, r.y));
+    }
+  }
+
+  svg.push(`  <text x="${PAD_X}" y="${totalH - 12}" font-size="10.5" fill="${pal.footer}">${escapeSvgXml(footer)}</text>`);
+  svg.push("</svg>");
+  return svg.join("\n");
+}
+
+function renderTaxonomyKeyCardSVG({
+  slots = DEFAULT_SLOTS,
+  softSlot = null,
+  title = "Semantic Taxonomy Color Key",
+  theme = "dark",
+  footerText = "",
+} = {}) {
+  const isLight = String(theme || "dark").toLowerCase() === "light";
+  const W = 760;
+  const PAD_X = 28;
+  const INNER_W = W - PAD_X * 2; // 704
+  const COL_GAP = 14;
+  const COL_W = Math.floor((INNER_W - COL_GAP) / 2); // 345
+  const ROW_GAP = 12;
+
+  const pal = isLight
+    ? {
+        bg: "#f8fafc",
+        border: "#cbd5e1",
+        chrome: "#eef2f6",
+        chromeLine: "#cbd5e1",
+        chromeText: "#334155",
+        pillBg: "#e2e8f0",
+        pillBorder: "#cbd5e1",
+        pillText: "#0369a1",
+        title: "#0f172a",
+        sub: "#475569",
+        body: "#334155",
+        kbdBg: "#e2e8f0",
+        kbdText: "#334155",
+        footer: "#64748b",
+      }
+    : {
+        bg: "#1f2128",
+        border: "#363945",
+        chrome: "#2a2d35",
+        chromeLine: "#383c48",
+        chromeText: "#c4c8d4",
+        pillBg: "#333642",
+        pillBorder: "#484d5c",
+        pillText: "#9ae0ff",
+        title: "#e6e9f0",
+        sub: "#8b909c",
+        body: "#cfd4de",
+        kbdBg: "#2e323d",
+        kbdText: "#b8c0d0",
+        footer: "#7E8386",
+      };
+
+  const active = (Array.isArray(slots) ? slots : DEFAULT_SLOTS)
+    .filter((s) => s && s.enabled !== false)
+    .map((s) => ({
+      num: String(s.num || ""),
+      shortcut: `Alt+${s.num}`,
+      hex: validHex(s.hex, "#FFD400"),
+      name: stripLeadingCardEmoji(s.name) || "Color",
+      label: String(s.label || "").trim(),
+    }));
+  if (softSlot && softSlot.enabled !== false) {
+    active.push({
+      num: "S",
+      shortcut: "Alt+Shift+8",
+      hex: validHex(softSlot.hex, "#B0B4BC"),
+      name: stripLeadingCardEmoji(softSlot.name) || "Soft Gray",
+      label: String(softSlot.label || "Explicit Soft Gray").trim(),
+    });
+  }
+
+  const dotColors = [
+    active[2]?.hex || active[0]?.hex || "#FF6666",
+    active[0]?.hex || "#FFD400",
+    active[3]?.hex || active[1]?.hex || "#5FB236",
+  ];
+
+  const measureSlot = (sl, boxW) => {
+    const c = resolveCardColors(sl.hex, isLight);
+    const labelLines = wrapSvgCardLines(sl.label || sl.hex, Math.floor((boxW - 60) / 6.3), 2);
+    const h = Math.max(58, 36 + labelLines.length * 15 + 10);
+    return { sl, c, boxW, h, labelLines };
+  };
+
+  const rows = [];
+  for (let i = 0; i < active.length; i += 2) {
+    if (i + 1 < active.length) {
+      const left = measureSlot(active[i], COL_W);
+      const right = measureSlot(active[i + 1], COL_W);
+      const rowH = Math.max(left.h, right.h);
+      left.h = rowH;
+      right.h = rowH;
+      rows.push({ kind: "pair", left, right, h: rowH });
+    } else {
+      const full = measureSlot(active[i], INNER_W);
+      rows.push({ kind: "full", box: full, h: full.h });
+    }
+  }
+
+  let curY = 100;
+  const placed = [];
+  for (const r of rows) {
+    placed.push(Object.assign({ y: curY }, r));
+    curY += r.h + ROW_GAP;
+  }
+  const totalH = Math.ceil(Math.max(180, curY + 26));
+
+  const renderSlotSvg = (b, x, y) => {
+    const numInk = hexLuminance(b.sl.hex) > 0.45 ? "#1b1b1b" : "#ffffff";
+    const kbdW = Math.max(44, b.sl.shortcut.length * 6.4 + 14);
+    const kbdX = b.boxW - 12 - kbdW;
+    const parts = [
+      `  <g transform="translate(${x}, ${y})">`,
+      `    <rect width="${b.boxW}" height="${b.h}" rx="8" fill="${b.c.fill}" fill-opacity="${isLight ? "0.09" : "0.11"}" stroke="${b.c.stroke}" stroke-opacity="${isLight ? "0.42" : "0.38"}" stroke-width="1"/>`,
+      `    <rect x="0" y="0" width="4" height="${b.h}" rx="2" fill="${b.c.stroke}"/>`,
+      `    <circle cx="24" cy="23" r="9.5" fill="${b.sl.hex}" stroke="${b.c.stroke}" stroke-width="1"/>`,
+      `    <text x="24" y="26.5" text-anchor="middle" font-size="10" font-weight="700" fill="${numInk}">${escapeSvgXml(b.sl.num)}</text>`,
+      `    <text x="42" y="27" font-size="13" font-weight="700" fill="${b.c.accentText}">${escapeSvgXml(b.sl.name)}</text>`,
+      `    <rect x="${kbdX}" y="13" width="${kbdW}" height="18" rx="5" fill="${pal.kbdBg}"/>`,
+      `    <text x="${Math.round(kbdX + kbdW / 2)}" y="25.5" text-anchor="middle" font-size="10" font-weight="600" fill="${pal.kbdText}">${escapeSvgXml(b.sl.shortcut)}</text>`,
+    ];
+    for (let li = 0; li < b.labelLines.length; li++) {
+      parts.push(
+        `    <text x="42" y="${45 + li * 15}" font-size="11.4" fill="${pal.body}">${escapeSvgXml(b.labelLines[li])}</text>`
+      );
+    }
+    parts.push("  </g>");
+    return parts.join("\n");
+  };
+
+  const badgeStr = `${active.length} Active Categor${active.length === 1 ? "y" : "ies"}`;
+  const pillW = Math.max(128, Math.round(badgeStr.length * 6.5 + 24));
+  const pillX = W - 16 - pillW;
+  const footer = footerText || "Taxonomy Note-Taker · Dynamic Color Key Card (Alt+1..9 text · Shift+Click highlight · U underline)";
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${totalH}" viewBox="0 0 ${W} ${totalH}" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">`,
+    `  <rect width="${W}" height="${totalH}" rx="12" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1"/>`,
+    `  <path d="M 12 0 H ${W - 12} A 12 12 0 0 1 ${W} 12 V 40 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="${pal.chrome}"/>`,
+    `  <line x1="0" y1="40" x2="${W}" y2="40" stroke="${pal.chromeLine}" stroke-width="1"/>`,
+    `  <circle cx="22" cy="20" r="6" fill="${dotColors[0]}"/>`,
+    `  <circle cx="40" cy="20" r="6" fill="${dotColors[1]}"/>`,
+    `  <circle cx="58" cy="20" r="6" fill="${dotColors[2]}"/>`,
+    `  <text x="78" y="25" font-size="13" font-weight="600" fill="${pal.chromeText}">Visual Taxonomy Key</text>`,
+    `  <rect x="${pillX}" y="9" width="${pillW}" height="22" rx="11" fill="${pal.pillBg}" stroke="${pal.pillBorder}" stroke-width="1"/>`,
+    `  <text x="${Math.round(pillX + pillW / 2)}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="${pal.pillText}">${escapeSvgXml(badgeStr)}</text>`,
+    `  <text x="${PAD_X}" y="68" font-size="16.5" font-weight="700" fill="${pal.title}">${escapeSvgXml(stripLeadingCardEmoji(title) || "Semantic Taxonomy Color Key")}</text>`,
+    `  <text x="${PAD_X}" y="86" font-size="11.5" fill="${pal.sub}">Active semantic coding palette · Live colors, keyboard shortcuts &amp; analytical meanings</text>`,
+  ];
+
+  for (const r of placed) {
+    if (r.kind === "full") {
+      svg.push(renderSlotSvg(r.box, PAD_X, r.y));
+    } else {
+      svg.push(renderSlotSvg(r.left, PAD_X, r.y));
+      svg.push(renderSlotSvg(r.right, PAD_X + COL_W + COL_GAP, r.y));
+    }
+  }
+
+  svg.push(`  <text x="${PAD_X}" y="${totalH - 12}" font-size="10.5" fill="${pal.footer}">${escapeSvgXml(footer)}</text>`);
+  svg.push("</svg>");
+  return svg.join("\n");
 }
 
 function validHex(v, fallback) {
@@ -1811,6 +2348,16 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Include \"📊\" Insert Taxonomy Card button inside floating bar")
+      .setDesc("1-click popover to insert a compact Visual Taxonomy Summary Card (SVG image), Markdown summary boxes, or Color Key Card right into your note.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showCardButton !== false).onChange(async (val) => {
+          this.plugin.settings.showCardButton = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("Include \"🔊\" Studio Audio Pronunciation")
       .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
       .addToggle((tg) =>
@@ -2766,7 +3313,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     return outFile;
   }
 
-  insertPaletteLegend(editor) {
+  insertPaletteLegend(editor, { nonDestructive = false } = {}) {
     const ed = editor || this.getActiveEditorAnyView();
     if (!ed) {
       new Notice("Open a note in edit mode first to insert the taxonomy legend.");
@@ -2791,8 +3338,124 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const softHex = validHex(soft.hex, "#B0B4BC");
       rows.push(`| \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji} **${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
     }
-    ed.replaceSelection(rows.join("\n") + "\n");
+    const tableMd = rows.join("\n") + "\n";
+    if (nonDestructive) this.insertBlockAfterSelectionOrCursor(ed, tableMd);
+    else ed.replaceSelection(tableMd);
     new Notice("Inserted Taxonomy Palette legend table.");
+  }
+
+  getActiveThemeForCard() {
+    return document.body?.classList?.contains("theme-light") ? "light" : "dark";
+  }
+
+  insertBlockAfterSelectionOrCursor(ed, blockText) {
+    if (!ed) return;
+    const sel = ed.getSelection?.() || "";
+    if (sel.length > 0 && typeof ed.getCursor === "function" && typeof ed.replaceRange === "function") {
+      const endPos = ed.getCursor("to");
+      ed.replaceRange(`\n\n${blockText.trimEnd()}\n`, endPos);
+    } else if (typeof ed.replaceSelection === "function") {
+      ed.replaceSelection(`${blockText.trimEnd()}\n`);
+    }
+  }
+
+  async saveSvgCardToVault(svgText, baseName, activeFile) {
+    const safeBase =
+      String(baseName || "Taxonomy Card")
+        .replace(/[\\/:*?"<>|#^\[\]]+/g, "-")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 76) || "Taxonomy Card";
+    const fileName = `${safeBase}.svg`;
+    let targetFolder = activeFile?.parent?.path || "";
+    try {
+      const attCfg = String(this.app.vault.getConfig?.("attachmentFolderPath") || "").trim();
+      if (attCfg && attCfg !== "/" && attCfg !== ".") {
+        if (attCfg.startsWith("./")) {
+          const sub = attCfg.slice(2).replace(/^\/+|\/+$/g, "");
+          targetFolder = targetFolder ? `${targetFolder}/${sub}` : sub;
+        } else {
+          targetFolder = attCfg.replace(/^\/+|\/+$/g, "");
+        }
+      }
+    } catch (_) {}
+
+    const fullPath = normalizePath(targetFolder ? `${targetFolder}/${fileName}` : fileName);
+    if (targetFolder) {
+      const normFolder = normalizePath(targetFolder);
+      if (!this.app.vault.getAbstractFileByPath(normFolder)) {
+        try {
+          await this.app.vault.createFolder(normFolder);
+        } catch (_) {}
+      }
+    }
+    const existing = this.app.vault.getAbstractFileByPath(fullPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, svgText);
+      return existing;
+    }
+    return await this.app.vault.create(fullPath, svgText);
+  }
+
+  async insertTaxonomyCard(editor, kind = "summary-svg", { theme = null } = {}) {
+    const ed = editor || this.getActiveEditorAnyView();
+    if (!ed) {
+      new Notice("Open a note in edit mode first to insert a Taxonomy Card.");
+      return null;
+    }
+    const activeFile = this.app.workspace.getActiveFile?.() || null;
+    const noteTitle = activeFile?.basename || "Taxonomy Note";
+    const cardTheme = theme === "light" || theme === "dark" ? theme : this.getActiveThemeForCard();
+
+    if (kind === "key-table") {
+      this.insertPaletteLegend(ed, { nonDestructive: true });
+      return true;
+    }
+
+    if (kind === "key-svg") {
+      const svg = renderTaxonomyKeyCardSVG({
+        slots: this.settings.slots,
+        softSlot: this.settings.softSlot,
+        title: "Semantic Taxonomy Color Key",
+        theme: cardTheme,
+      });
+      const outFile = await this.saveSvgCardToVault(svg, "Taxonomy Color Key Card", activeFile);
+      this.insertBlockAfterSelectionOrCursor(ed, `![[${outFile.name}]]`);
+      new Notice(`🎨 Inserted Compact Color Key Card (${outFile.path})`);
+      return outFile;
+    }
+
+    // Summary Card (SVG or Markdown Boxes): prefer coded passages in selection if any, else entire note
+    const sel = ed.getSelection?.() || "";
+    const selItems = sel.trim() ? extractCodedPassages(sel, this.settings.slots, this.settings.softSlot) : [];
+    const fullText = ed.getValue?.() || "";
+    const items = selItems.length ? selItems : extractCodedPassages(fullText, this.settings.slots, this.settings.softSlot);
+    const scopeLabel = selItems.length ? "Selected passages" : "Active note";
+
+    if (!items.length) {
+      new Notice("No color-coded passages found yet — highlight or AI Zing text first, or insert a Color Key Card instead.", 4200);
+      return null;
+    }
+
+    if (kind === "summary-boxes") {
+      const mdBoxes = formatDigestMarkdown(items, "boxes", this.settings.slots, this.settings.softSlot);
+      this.insertBlockAfterSelectionOrCursor(ed, mdBoxes);
+      new Notice(`📝 Inserted Visual Summary Boxes (${items.length} coded passage${items.length === 1 ? "" : "s"}).`);
+      return mdBoxes;
+    }
+
+    // Default: "summary-svg"
+    const groups = groupDigestItemsForCard(items, this.settings.slots, this.settings.softSlot);
+    const svg = renderVisualSummaryCardSVG({
+      title: noteTitle,
+      groups,
+      theme: cardTheme,
+      subtitle: `${items.length} coded passage${items.length === 1 ? "" : "s"} across ${groups.length} categor${groups.length === 1 ? "y" : "ies"} · ${scopeLabel}`,
+    });
+    const outFile = await this.saveSvgCardToVault(svg, `${noteTitle} — Taxonomy Summary Card`, activeFile);
+    this.insertBlockAfterSelectionOrCursor(ed, `![[${outFile.name}]]`);
+    new Notice(`🖼️ Inserted Visual Taxonomy Summary Card (${outFile.path})`);
+    return outFile;
   }
 
   applyHeadword(editor) {
@@ -2927,6 +3590,24 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       id: "taxonomy-insert-legend",
       name: "Taxonomy: Insert Semantic Palette Legend Table",
       callback: () => this.insertPaletteLegend(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-insert-summary-card-svg",
+      name: "Taxonomy: 🖼️ Insert Visual Taxonomy Summary Card (Compact SVG)",
+      callback: () => this.insertTaxonomyCard(null, "summary-svg"),
+    });
+
+    this.addCommand({
+      id: "taxonomy-insert-summary-boxes-md",
+      name: "Taxonomy: 📝 Insert Visual Taxonomy Summary Boxes (Markdown)",
+      callback: () => this.insertTaxonomyCard(null, "summary-boxes"),
+    });
+
+    this.addCommand({
+      id: "taxonomy-insert-key-card-svg",
+      name: "Taxonomy: 🎨 Insert Compact Taxonomy Color Key Card (SVG)",
+      callback: () => this.insertTaxonomyCard(null, "key-svg"),
     });
 
     this.addCommand({
@@ -3179,8 +3860,160 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
             );
           }
         }
+
+        menu.addSeparator();
+        menu.addItem((item) => {
+          item.setTitle("📊 Insert Taxonomy Card");
+          const sub = item.setSubmenu();
+          sub.addItem((si) =>
+            si
+              .setTitle("🖼️ Visual Summary Card (Compact SVG Image)")
+              .onClick(() => this.insertTaxonomyCard(editor, "summary-svg"))
+          );
+          sub.addItem((si) =>
+            si
+              .setTitle("📝 Visual Summary Boxes (Editable Markdown)")
+              .onClick(() => this.insertTaxonomyCard(editor, "summary-boxes"))
+          );
+          sub.addSeparator();
+          sub.addItem((si) =>
+            si
+              .setTitle("🎨 Compact Color Key Card (SVG Image)")
+              .onClick(() => this.insertTaxonomyCard(editor, "key-svg"))
+          );
+          sub.addItem((si) =>
+            si
+              .setTitle("📋 Color Key Table (Markdown)")
+              .onClick(() => this.insertTaxonomyCard(editor, "key-table"))
+          );
+        });
+        menu.addItem((item) =>
+          item
+            .setTitle(sel.trim() ? "📋 Copy Selection for Zotero (Keep Colors)" : "📋 Copy Note for Zotero (Keep Colors)")
+            .onClick(() => this.copyMarkdownForZotero(editor))
+        );
       })
     );
+  }
+
+  /**
+   * Converts Obsidian Markdown (including <mark class="hl-...">, <span style="color:...">,
+   * <span style="background-color:...">, and <u style="text-decoration-color:...">) into
+   * Zotero 7 ProseMirror-native HTML and writes both text/html and text/plain to the clipboard
+   * so pasting into Zotero preserves 100% of semantic highlights, text colors, and underlines.
+   */
+  markdownToZoteroHtml(mdText) {
+    const src = String(mdText || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    const alpha = /^[0-9a-f]{2}$/i.test(this.settings.backgroundAlpha || "")
+      ? this.settings.backgroundAlpha.toLowerCase()
+      : "80";
+    const markToHex = new Map();
+    for (const sl of [...(this.settings.slots || []), this.settings.softSlot]) {
+      if (sl && sl.mark) markToHex.set(sl.mark.toLowerCase(), validHex(sl.hex, "#FFD400"));
+    }
+
+    const convertInline = (line) => {
+      // Preserve existing taxonomy tags by temporarily tokenizing them
+      const tokens = [];
+      const hold = (html) => {
+        const key = `\uE000TNT${tokens.length}\uE001`;
+        tokens.push(html);
+        return key;
+      };
+      let s = String(line || "");
+      // Convert <mark class="hl-...">...</mark> to Zotero native <span style="background-color: #hex80">
+      s = s.replace(/<mark\b([^>]*)>/gi, (m, attrs) => {
+        const clsM = /class=["']([^"']+)["']/i.exec(attrs || "");
+        const classes = clsM ? clsM[1].toLowerCase().split(/\s+/) : [];
+        let hex = "#FFD400";
+        for (const c of classes) {
+          if (markToHex.has(c)) {
+            hex = markToHex.get(c);
+            break;
+          }
+        }
+        return hold(`<span style="background-color: ${hex.toLowerCase()}${alpha}">`);
+      });
+      s = s.replace(/<\/mark>/gi, () => hold("</span>"));
+      // Keep <span style="..."> and <u style="..."> tags intact
+      s = s.replace(/<(span|u)\b([^>]*)>/gi, (m) => hold(m));
+      s = s.replace(/<\/(span|u)>/gi, (m) => hold(m));
+      // Escape remaining raw HTML chars
+      s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      // Inline Markdown formatting
+      s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      s = s.replace(/~~([^~]+)~~/g, "<s>$1</s>");
+      s = s.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2");
+      s = s.replace(/\[\[([^\]]+)\]\]/g, "$1");
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2">$1</a>');
+      // Restore held taxonomy HTML tags
+      s = s.replace(/\uE000TNT(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] || "");
+      return s;
+    };
+
+    const blocks = src.split(/\r?\n\r?\n+/);
+    const out = [];
+    for (const blk of blocks) {
+      const trimmed = blk.trim();
+      if (!trimmed) continue;
+      const hm = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+      if (hm) {
+        const lvl = hm[1].length;
+        out.push(`<h${lvl}>${convertInline(hm[2])}</h${lvl}>`);
+        continue;
+      }
+      const lines = trimmed.split(/\r?\n/);
+      if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+        out.push(
+          "<ul>" +
+            lines.map((l) => `<li>${convertInline(l.replace(/^\s*[-*]\s+/, ""))}</li>`).join("") +
+            "</ul>"
+        );
+      } else if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+        out.push(
+          "<ol>" +
+            lines.map((l) => `<li>${convertInline(l.replace(/^\s*\d+\.\s+/, ""))}</li>`).join("") +
+            "</ol>"
+        );
+      } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
+        out.push(
+          `<blockquote><p>${lines.map((l) => convertInline(l.replace(/^\s*>\s?/, ""))).join("<br>")}</p></blockquote>`
+        );
+      } else {
+        out.push(`<p>${lines.map(convertInline).join("<br>")}</p>`);
+      }
+    }
+    return out.join("\n");
+  }
+
+  async copyMarkdownForZotero(editor) {
+    const ed = editor || this.getActiveEditorAnyView();
+    if (!ed) return;
+    const sel = ed.getSelection?.() || "";
+    const text = sel.trim() ? sel : ed.getValue?.() || "";
+    if (!text.trim()) {
+      new Notice("Nothing to copy.");
+      return;
+    }
+    const html = this.markdownToZoteroHtml(text);
+    const plain = stripColorMarkup(text);
+    try {
+      if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([plain], { type: "text/plain" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(html);
+      }
+      new Notice(`📋 Copied ${sel.trim() ? "selection" : "note"} for Zotero (all highlights, colors & underlines preserved!).`);
+    } catch (e) {
+      new Notice(`Copy for Zotero failed: ${e?.message || e}`);
+    }
   }
 
   // ── 3-Mode Floating Selection Palette + Aa Formatting Popover ──────────────
@@ -3221,6 +4054,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     if (this._fmtEl) {
       this._fmtEl.remove();
       this._fmtEl = null;
+    }
+    if (this._cardPopEl) {
+      this._cardPopEl.remove();
+      this._cardPopEl = null;
     }
     if (this._barEl) {
       this._barEl.remove();
@@ -3276,11 +4113,134 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       bar.querySelector(".tnt-aa-btn")?.classList.remove("is-active");
     };
 
+    const closeCardPop = () => {
+      if (this._cardPopEl) {
+        this._cardPopEl.remove();
+        this._cardPopEl = null;
+      }
+      bar.querySelector(".tnt-card-btn")?.classList.remove("is-active");
+    };
+
+    const openCardPop = (anchorBtn) => {
+      if (this._cardPopEl) {
+        closeCardPop();
+        return;
+      }
+      closeFmt();
+      let cardTheme = this.getActiveThemeForCard();
+      const pop = document.createElement("div");
+      pop.className = "tnt-card-popover";
+      pop.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      const head = document.createElement("div");
+      head.className = "tnt-card-pop-head";
+      const hTitle = document.createElement("span");
+      hTitle.className = "tnt-card-pop-title";
+      hTitle.textContent = "📊 Insert Taxonomy Card";
+      head.appendChild(hTitle);
+
+      const themeBtn = document.createElement("button");
+      themeBtn.type = "button";
+      themeBtn.className = "tnt-card-theme-pill";
+      const syncThemeLabel = () => {
+        themeBtn.textContent = cardTheme === "light" ? "☀️ Light" : "🌙 Dark";
+      };
+      syncThemeLabel();
+      setObsTip(themeBtn, "Toggle SVG card theme (Dark / Light)", "top");
+      themeBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cardTheme = cardTheme === "light" ? "dark" : "light";
+        syncThemeLabel();
+      });
+      head.appendChild(themeBtn);
+      pop.appendChild(head);
+
+      const cardActions = [
+        {
+          kind: "summary-svg",
+          icon: "🖼️",
+          title: "Visual Summary Card (SVG)",
+          sub: "Compact rounded card image grouped by color",
+        },
+        {
+          kind: "summary-boxes",
+          icon: "📝",
+          title: "Visual Summary Boxes (MD)",
+          sub: "Editable [!tnt-1..9] color-coded callouts",
+        },
+        { sep: true },
+        {
+          kind: "key-svg",
+          icon: "🎨",
+          title: "Compact Color Key Card (SVG)",
+          sub: "Visual palette legend with active colors",
+        },
+        {
+          kind: "key-table",
+          icon: "📋",
+          title: "Color Key Table (Markdown)",
+          sub: "Editable shortcut & meaning legend table",
+        },
+      ];
+
+      for (const act of cardActions) {
+        if (act.sep) {
+          const sp = document.createElement("div");
+          sp.className = "tnt-fmt-sep";
+          pop.appendChild(sp);
+          continue;
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tnt-card-item";
+        const ic = document.createElement("span");
+        ic.className = "tnt-card-ic";
+        ic.textContent = act.icon;
+        btn.appendChild(ic);
+        const col = document.createElement("span");
+        col.className = "tnt-card-copy";
+        const t1 = document.createElement("span");
+        t1.className = "tnt-card-name";
+        t1.textContent = act.title;
+        col.appendChild(t1);
+        const t2 = document.createElement("span");
+        t2.className = "tnt-card-sub";
+        t2.textContent = act.sub;
+        col.appendChild(t2);
+        btn.appendChild(col);
+        btn.addEventListener("click", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const pickedTheme = cardTheme;
+          this.hideFloatingBar();
+          await this.insertTaxonomyCard(ed, act.kind, { theme: pickedTheme });
+        });
+        pop.appendChild(btn);
+      }
+
+      document.body.appendChild(pop);
+      anchorBtn.classList.add("is-active");
+      const br = anchorBtn.getBoundingClientRect();
+      const pw = pop.offsetWidth || 256;
+      const ph = pop.offsetHeight || 226;
+      const left = Math.max(8, Math.min(window.innerWidth - pw - 8, br.left + br.width / 2 - pw / 2));
+      let top = br.bottom + 6;
+      if (top + ph > window.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+      this._cardPopEl = pop;
+    };
+
     const openFmt = (anchorBtn) => {
       if (this._fmtEl) {
         closeFmt();
         return;
       }
+      closeCardPop();
       const pop = document.createElement("div");
       pop.className = "tnt-fmt-popover";
       pop.addEventListener("mousedown", (e) => {
@@ -3296,7 +4256,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           b.type = "button";
           b.className = "tnt-fmt-btn";
           b.textContent = it.text;
-          b.title = it.title;
+          setObsTip(b, it.title, "top");
           if (it.style) b.style.cssText = it.style;
           b.addEventListener("click", (e) => {
             e.preventDefault();
@@ -3379,19 +4339,59 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this._fmtEl = pop;
     };
 
+    const rawSelForBar = ed?.getSelection?.() || "";
+    const minAiCharsForBar = Math.max(15, parseInt(this.settings.aiBarMinChars, 10) || 60);
+    const willShowAiBar =
+      this.settings.aiBarMode !== "off" &&
+      Boolean(this.getTriageBridge()) &&
+      rawSelForBar.trim().length >= minAiCharsForBar;
+
+    const getEditorViewport = () => {
+      const edDom = cmView?.dom || noteLeaf?.view?.containerEl;
+      if (edDom && typeof edDom.getBoundingClientRect === "function") {
+        const er = edDom.getBoundingClientRect();
+        if (er && er.width > 100 && er.height > 100) {
+          return {
+            left: Math.max(8, er.left + 8),
+            right: Math.min(window.innerWidth - 8, er.right - 8),
+            minTop: Math.max(8, er.top + 6),
+            maxBottom: Math.min(window.innerHeight - 10, er.bottom - 10),
+          };
+        }
+      }
+      return { left: 8, right: window.innerWidth - 8, minTop: 48, maxBottom: window.innerHeight - 10 };
+    };
+
+    const vp = getEditorViewport();
+
     const reposition = () => {
       const bw = bar.offsetWidth || 360;
       const bh = bar.offsetHeight || 32;
-      const centerX = rect.left + rect.width / 2 - bw / 2;
-      const left = Math.max(8, Math.min(window.innerWidth - bw - 8, centerX));
+      const vpW = Math.max(120, vp.right - vp.left);
+      const isTallOrAll =
+        rect.top < vp.minTop + 34 &&
+        (rect.bottom > vp.maxBottom - 44 || rect.height > (vp.maxBottom - vp.minTop) * 0.65);
+      const centerX = isTallOrAll ? vp.left + vpW / 2 - bw / 2 : rect.left + rect.width / 2 - bw / 2;
+      const left = Math.max(vp.left, Math.min(vp.right - bw, centerX));
       let top = rect.top - bh - 8;
-      if (top < 8) top = Math.min(window.innerHeight - bh - 8, rect.bottom + 8);
+      if (top < vp.minTop) {
+        // When AI Zing bar is also active (or Ctrl+A fills viewport), dock Manual Bar cleanly at top
+        // so it never drops below the selection to collide with the Zing strip!
+        top = willShowAiBar || isTallOrAll ? vp.minTop + 4 : Math.min(vp.maxBottom - bh, rect.bottom + 8);
+      }
       bar.style.left = `${Math.round(left)}px`;
       bar.style.top = `${Math.round(top)}px`;
     };
 
+    const setObsTip = (el, text, pos = "top") => {
+      el.removeAttribute("title");
+      el.setAttribute("aria-label", text);
+      el.setAttribute("data-tooltip-position", pos);
+    };
+
     const renderContents = () => {
       closeFmt();
+      closeCardPop();
       bar.textContent = "";
       const layout = computeFloatingBarLayout(this.settings);
       if (layout.isEmpty) {
@@ -3419,7 +4419,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           mb.className = "tnt-mode-btn" + (mode === ms.id ? " is-active" : "");
           mb.textContent = ms.label;
           if (ms.u) mb.style.textDecoration = "underline";
-          mb.title = ms.title;
+          setObsTip(mb, ms.title, "top");
           mb.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -3460,8 +4460,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
             : mode === "underline"
             ? " [Underline]"
             : ` (Alt+${slot.num} · Shift+Click: highlight)`;
-        dot.title = `${slot.name}${slot.label ? ` — ${slot.label}` : ""}${modeHint}`;
-        dot.setAttribute("aria-label", dot.title);
+        setObsTip(dot, `${slot.name}${slot.label ? ` — ${slot.label}` : ""}${modeHint}`, "top");
         dot.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3490,7 +4489,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         softDot.type = "button";
         softDot.className = "tnt-dot";
         softDot.style.backgroundColor = softHex;
-        softDot.title = `${soft.name} (${softHex} · Alt+Shift+8)`;
+        setObsTip(softDot, `${soft.name} (${softHex} · Alt+Shift+8)`, "top");
         softDot.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3512,7 +4511,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         aaBtn.type = "button";
         aaBtn.className = "tnt-action tnt-aa-btn";
         aaBtn.textContent = "Aa";
-        aaBtn.title = "Format Text (Bold, Italic, Underline, Headings, Lists…)";
+        setObsTip(aaBtn, "Format Text (Bold, Italic, Underline, Headings, Lists…)", "top");
         aaBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3526,7 +4525,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         hwBtn.type = "button";
         hwBtn.className = "tnt-action";
         hwBtn.textContent = "🔤";
-        hwBtn.title = "Large Colored Headword (Alt+Shift+5, no forced underline)";
+        setObsTip(hwBtn, "Large Colored Headword (Alt+Shift+5, no forced underline)", "top");
         hwBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3541,7 +4540,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         clrBtn.type = "button";
         clrBtn.className = "tnt-action";
         clrBtn.textContent = "🧹";
-        clrBtn.title = "Clear Inline Color, Highlight & Colored Underline (Alt+0)";
+        setObsTip(clrBtn, "Clear Inline Color, Highlight & Colored Underline (Alt+0)", "top");
         clrBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3551,12 +4550,26 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(clrBtn);
       }
 
+      if (layout.tools.includes("card")) {
+        const cardBtn = document.createElement("button");
+        cardBtn.type = "button";
+        cardBtn.className = "tnt-action tnt-card-btn";
+        cardBtn.textContent = "📊";
+        setObsTip(cardBtn, "Insert Taxonomy Card (Compact SVG Summary / Color Key or Markdown Boxes)", "top");
+        cardBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openCardPop(cardBtn);
+        });
+        bar.appendChild(cardBtn);
+      }
+
       if (layout.tools.includes("pronounce")) {
         const pronBtn = document.createElement("button");
         pronBtn.type = "button";
         pronBtn.className = "tnt-action";
         pronBtn.textContent = "🔊";
-        pronBtn.title = "Pronounce Selected Word / Phrase (Studio Audio)";
+        setObsTip(pronBtn, "Pronounce Selected Word / Phrase (Studio Audio)", "top");
         pronBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3574,25 +4587,41 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._barEl = bar;
 
     // Below-selection AI Semantic Highlighting ("Zing") Strip — passively unlocked when Taxonomy PDF Triage >= 1.8.0 is installed
-    const rawSel = ed?.getSelection?.() || "";
-    const minAiChars = Math.max(15, parseInt(this.settings.aiBarMinChars, 10) || 60);
-    if (
-      this.settings.aiBarMode !== "off" &&
-      this.getTriageBridge() &&
-      rawSel.trim().length >= minAiChars
-    ) {
-      this.showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel);
+    if (willShowAiBar) {
+      this.showAiBelowBar(ed, cmView, noteLeaf, rect, rawSelForBar, { viewport: vp });
     }
   }
 
-  positionAiBar(bar, rect) {
+  positionAiBar(bar, rect, vp = null) {
     const bw = bar.offsetWidth || 320;
     const bh = bar.offsetHeight || 34;
-    const cx = rect ? rect.left + rect.width / 2 - bw / 2 : window.innerWidth / 2 - bw / 2;
-    const left = Math.max(8, Math.min(window.innerWidth - bw - 8, cx));
-    let top = rect ? rect.bottom + 8 : window.innerHeight - bh - 48;
-    if (top + bh > window.innerHeight - 8) {
-      top = Math.max(8, (rect ? rect.top : window.innerHeight - 60) - bh - 46);
+    const minTop = vp?.minTop ?? 48;
+    const maxBottom = vp?.maxBottom ?? window.innerHeight - 10;
+    const vpLeft = vp?.left ?? 8;
+    const vpRight = vp?.right ?? window.innerWidth - 8;
+    const isTallOrAll =
+      rect &&
+      rect.top < minTop + 34 &&
+      (rect.bottom > maxBottom - 44 || rect.height > (maxBottom - minTop) * 0.65);
+
+    const cx =
+      !rect || isTallOrAll
+        ? vpLeft + Math.max(120, vpRight - vpLeft) / 2 - bw / 2
+        : rect.left + rect.width / 2 - bw / 2;
+    const left = Math.max(vpLeft, Math.min(vpRight - bw, cx));
+    let top = !rect || isTallOrAll ? maxBottom - bh - 4 : rect.bottom + 8;
+    if (top + bh > maxBottom) {
+      top = maxBottom - bh - 4;
+    }
+    if (top < minTop) top = minTop + 4;
+
+    // Hard zero-overlap guard against the manual floating palette bar
+    if (this._barEl && this._barEl.isConnected) {
+      const mr = this._barEl.getBoundingClientRect();
+      if (top < mr.bottom + 6 && top + bh > mr.top - 6) {
+        if (mr.bottom + 8 + bh <= maxBottom) top = mr.bottom + 8;
+        else top = Math.max(minTop, mr.top - bh - 8);
+      }
     }
     bar.style.left = `${Math.round(left)}px`;
     bar.style.top = `${Math.round(top)}px`;
@@ -3798,10 +4827,17 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     scheduleFade(autoFadeMs);
   }
 
-  showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel, { expanded = null } = {}) {
+  showAiBelowBar(ed, cmView, noteLeaf, rect, rawSel, { expanded = null, viewport = null } = {}) {
     this.hideAiBar({ force: true });
     const bridge = this.getTriageBridge();
     if (!bridge) return;
+    this._lastAiViewport = viewport || null;
+
+    const setZingTip = (el, text) => {
+      el.removeAttribute("title");
+      el.setAttribute("aria-label", text);
+      el.setAttribute("data-tooltip-position", "top");
+    };
 
     const bar = document.createElement("div");
     bar.className = "tnt-ai-bar";
@@ -3857,7 +4893,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         pill.type = "button";
         pill.className = "tnt-ai-zing-btn tnt-ai-compact-pill";
         pill.textContent = "✨ AI Zing ▾";
-        pill.title = "Open AI Semantic Highlighting controls (or click to expand)";
+        setZingTip(pill, "Open AI Semantic Highlighting controls (or click to expand)");
         const openFull = (e) => {
           if (e) {
             e.preventDefault();
@@ -3865,14 +4901,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           }
           isExpanded = true;
           renderAiContents();
-          this.positionAiBar(bar, rect);
+          this.positionAiBar(bar, rect, viewport);
           refreshPreviewIfEnabled();
         };
         pill.addEventListener("click", openFull);
         pill.addEventListener("mouseenter", () => {
           isExpanded = true;
           renderAiContents();
-          this.positionAiBar(bar, rect);
+          this.positionAiBar(bar, rect, viewport);
           refreshPreviewIfEnabled();
         });
         bar.appendChild(pill);
@@ -3889,7 +4925,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       zingBtn.type = "button";
       zingBtn.className = "tnt-ai-zing-btn";
       zingBtn.textContent = "✨ Zing";
-      zingBtn.title = `AI semantic-highlight this selection verbatim with ${curStyle.label} · ${curDensity.label}${modelHint}`;
+      setZingTip(zingBtn, `AI semantic-highlight this selection verbatim with ${curStyle.label} · ${curDensity.label}${modelHint}`);
       zingBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -3901,7 +4937,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       styleBtn.type = "button";
       styleBtn.className = "tnt-ai-chip";
       styleBtn.textContent = curStyle.label;
-      styleBtn.title = `${curStyle.title} — click to cycle style`;
+      setZingTip(styleBtn, `${curStyle.title} — click to cycle style`);
       styleBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -3909,7 +4945,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.settings.aiDefaultStyle = STYLE_CYCLE[(idx + 1) % STYLE_CYCLE.length].id;
         this.saveSettings();
         renderAiContents();
-        this.positionAiBar(bar, rect);
+        this.positionAiBar(bar, rect, viewport);
         refreshPreviewIfEnabled({ forceShow: true });
       });
       bar.appendChild(styleBtn);
@@ -3919,16 +4955,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         layerBtn.type = "button";
         layerBtn.className = "tnt-ai-chip" + (isCross ? " is-cross" : "");
         layerBtn.textContent = isCross ? "⇄ Cross-Code" : "== Same-Color";
-        layerBtn.title = isCross
-          ? "Cross-Category Dual-Coding: overlapping categories get a contrasting underline color — click to switch to Same-Color"
-          : "Same-Color Emphasis: anchor phrases get a matching bright underline — click to switch to Cross-Category Dual-Coding";
+        setZingTip(
+          layerBtn,
+          isCross
+            ? "Cross-Category Dual-Coding: overlapping categories get a contrasting underline color — click to switch to Same-Color"
+            : "Same-Color Emphasis: anchor phrases get a matching bright underline — click to switch to Cross-Category Dual-Coding"
+        );
         layerBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
           this.settings.aiLayeredMode = isCross ? "same-color" : "cross-code";
           this.saveSettings();
           renderAiContents();
-          this.positionAiBar(bar, rect);
+          this.positionAiBar(bar, rect, viewport);
           refreshPreviewIfEnabled({ forceShow: true });
         });
         bar.appendChild(layerBtn);
@@ -3938,7 +4977,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       denBtn.type = "button";
       denBtn.className = "tnt-ai-chip";
       denBtn.textContent = curDensity.label;
-      denBtn.title = `${curDensity.title} — click to cycle density`;
+      setZingTip(denBtn, `${curDensity.title} — click to cycle density`);
       denBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -3946,7 +4985,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.settings.aiDefaultDensity = DENSITY_CYCLE[(idx + 1) % DENSITY_CYCLE.length].id;
         this.saveSettings();
         renderAiContents();
-        this.positionAiBar(bar, rect);
+        this.positionAiBar(bar, rect, viewport);
         refreshPreviewIfEnabled({ forceShow: true });
       });
       bar.appendChild(denBtn);
@@ -3955,7 +4994,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       eyeBtn.type = "button";
       eyeBtn.className = "tnt-ai-chip tnt-ai-eye" + (this._aiPreviewEl ? " is-open" : "");
       eyeBtn.textContent = "👁";
-      eyeBtn.title = "Show or hide live style sample preview card";
+      setZingTip(eyeBtn, "Show or hide live style sample preview card");
       eyeBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -3969,7 +5008,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         clrAi.type = "button";
         clrAi.className = "tnt-ai-chip tnt-ai-clear";
         clrAi.textContent = "🧹 AI";
-        clrAi.title = "Strip only [AI] highlights in selection (preserves your manual highlights)";
+        setZingTip(clrAi, "Strip only [AI] highlights in selection (preserves your manual highlights)");
         clrAi.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3982,7 +5021,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     renderAiContents();
     document.body.appendChild(bar);
-    this.positionAiBar(bar, rect);
+    this.positionAiBar(bar, rect, viewport);
     this._aiBarEl = bar;
     if (isExpanded && this.settings.aiShowStylePreview !== false) {
       this.showAiStylePreviewCard(bar, { autoFadeMs: 7000 });
@@ -4249,7 +5288,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
-      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, input, textarea")) return;
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor");
       const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
       if (!cmEl && !previewEl) return;
@@ -4306,7 +5345,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "mousedown",
       (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },
@@ -4316,7 +5355,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "keydown",
       (evt) => {
-        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl)) this.hideFloatingBar({ forceAi: true });
+        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl)) this.hideFloatingBar({ forceAi: true });
       },
       true
     );
@@ -4324,7 +5363,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       document,
       "scroll",
       (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
           this.hideFloatingBar();
         }
       },
@@ -4482,6 +5521,9 @@ module.exports._helpers = {
   computeFloatingBarLayout,
   convertDigestItemsToVisualBookGroups,
   buildStandaloneExcalidrawBento,
+  groupDigestItemsForCard,
+  renderVisualSummaryCardSVG,
+  renderTaxonomyKeyCardSVG,
   formatTaxonomyCodebookMD,
   parseSharedTaxonomyInput,
 };

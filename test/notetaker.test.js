@@ -190,6 +190,7 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       plugin.settings.showFormatMenu = false;
       plugin.settings.showHeadwordButton = false;
       plugin.settings.showClearButton = false;
+      plugin.settings.showCardButton = false;
       plugin.settings.showPronounce = false;
 
       const lay1 = h.computeFloatingBarLayout(plugin.settings);
@@ -328,6 +329,61 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
         "stripAiMarkup must unwrap nested AI tags cleanly while preserving manual highlights"
       );
       assert.equal(plugin.hasAiMarkup(strippedAi), false);
+
+      // v1.7.0: On-the-fly Compact SVG Taxonomy Summary Card, Color Key Card, showCardButton layout & Copy for Zotero HTML
+      const layoutWithCard = h.computeFloatingBarLayout({
+        ...plugin.settings,
+        showCardButton: true,
+        showFormatMenu: true,
+        showHeadwordButton: false,
+        showClearButton: true,
+        showPronounce: false,
+      });
+      assert.ok(layoutWithCard.tools.includes("card"), "showCardButton=true must include card tool");
+      const layoutNoCard = h.computeFloatingBarLayout({ ...plugin.settings, showCardButton: false });
+      assert.equal(layoutNoCard.tools.includes("card"), false, "showCardButton=false must omit card tool");
+
+      const sampleGroups = h.groupDigestItemsForCard(layeredDigest, plugin.settings.slots, plugin.settings.softSlot);
+      assert.equal(sampleGroups.length, 3, "3 distinct slots in sample digest (Yellow, Green, Blue)");
+      const summarySvgDark = h.renderVisualSummaryCardSVG({
+        title: "Algorithmic Aversion & High-Stakes Judgment",
+        groups: sampleGroups,
+        theme: "dark",
+      });
+      assert.ok(summarySvgDark.startsWith("<svg ") && summarySvgDark.endsWith("</svg>"), "valid SVG wrapper");
+      assert.ok(summarySvgDark.includes("Visual Taxonomy Summary"), "header chrome title");
+      assert.ok(summarySvgDark.includes("calibrated trust"), "includes coded passage text");
+      assert.ok(summarySvgDark.includes("#FFD400") && summarySvgDark.includes("#5FB236") && summarySvgDark.includes("#2EA8E5"));
+
+      const summarySvgLight = h.renderVisualSummaryCardSVG({
+        title: "Light Theme Check & <XML> Safety",
+        groups: sampleGroups,
+        theme: "light",
+      });
+      assert.ok(summarySvgLight.includes("#f8fafc"), "light theme card background");
+      assert.ok(summarySvgLight.includes("&amp; &lt;XML&gt;"), "XML escaping must be spotless");
+
+      const keySvgTruncated = h.renderTaxonomyKeyCardSVG({
+        slots: plugin.settings.slots.slice(0, 5),
+        softSlot: plugin.settings.softSlot,
+        theme: "dark",
+      });
+      assert.ok(keySvgTruncated.includes("Visual Taxonomy Key") && keySvgTruncated.includes("Alt+1"));
+      assert.equal(keySvgTruncated.includes("Alt+Shift+8"), false, "disabled softSlot must be omitted from Color Key Card");
+      const keySvgWithSoft = h.renderTaxonomyKeyCardSVG({
+        slots: plugin.settings.slots.slice(0, 5),
+        softSlot: { ...plugin.settings.softSlot, enabled: true },
+        theme: "dark",
+      });
+      assert.ok(keySvgWithSoft.includes("Alt+Shift+8"), "enabled softSlot must appear in Color Key Card");
+
+      const zHtml = plugin.markdownToZoteroHtml(
+        '## Heading\n\n<mark class="hl-yellow">Core <u style="text-decoration-color: #FFD400">claim</u></mark> and <span style="color: #2EA8E5">theory</span>.'
+      );
+      assert.ok(zHtml.includes("<h2>Heading</h2>"), "heading converts to h2");
+      assert.ok(zHtml.includes("background-color: #ffd40080"), "mark converts to Zotero hex80 span");
+      assert.ok(zHtml.includes('text-decoration-color: #FFD400'), "colored underline preserved");
+      assert.ok(zHtml.includes('color: #2EA8E5'), "text color preserved");
 
       plugin.onunload();
     } finally {
