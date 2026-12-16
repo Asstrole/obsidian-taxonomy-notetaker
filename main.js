@@ -51,21 +51,21 @@ const CURATED_FONTS = [
 ];
 
 const DEFAULT_SLOTS = [
-  { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow",  enabled: true },
-  { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange",  enabled: true },
-  { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red",     enabled: true },
-  { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green",   enabled: true },
-  { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue",    enabled: true },
-  { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet",  enabled: true },
-  { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta", enabled: true },
-  { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray",    enabled: true },
-  { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white",   enabled: true },
+  { num: "1", id: "yellow",  emoji: "●", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow",  enabled: true },
+  { num: "2", id: "orange",  emoji: "●", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange",  enabled: true },
+  { num: "3", id: "red",     emoji: "●", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red",     enabled: true },
+  { num: "4", id: "green",   emoji: "●", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green",   enabled: true },
+  { num: "5", id: "blue",    emoji: "●", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue",    enabled: true },
+  { num: "6", id: "violet",  emoji: "●", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet",  enabled: true },
+  { num: "7", id: "magenta", emoji: "●", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta", enabled: true },
+  { num: "8", id: "gray",    emoji: "●", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray",    enabled: true },
+  { num: "9", id: "white",   emoji: "●", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white",   enabled: true },
 ];
 
 const DEFAULT_SOFT_SLOT = {
   num: "soft",
   id: "soft",
-  emoji: "🩶",
+  emoji: "●",
   hex: "#B0B4BC",
   name: "Default Soft Gray",
   label: "Explicit Soft Gray",
@@ -73,9 +73,101 @@ const DEFAULT_SOFT_SLOT = {
   enabled: true,
 };
 
+function normalizeSlotEmoji(rawEmoji) {
+  const s = String(rawEmoji || "").trim();
+  if (!s || /^[\u{1F338}\u{1F7E0}-\u{1F7EB}\u{1FA76}\u26AA\u26AB\u25CF\u25CB\u25AA\u25AB\uFE0F]+$/u.test(s)) {
+    return "●";
+  }
+  return s;
+}
+
+function isNearWhiteHex(hex) {
+  const [r, g, b] = hexToRgb(validHex(hex, "#888888"));
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.88;
+}
+
+function formatSlotDotHTML(hex, { includeClass = true } = {}) {
+  const norm = validHex(hex, "#888888");
+  if (includeClass && isNearWhiteHex(norm)) {
+    return `<span class="tnt-dot-glyph" style="color: ${norm};">●</span>`;
+  }
+  return `<span style="color: ${norm};">●</span>`;
+}
+
 function cloneDefaultSlots() {
   return DEFAULT_SLOTS.map((s) => Object.assign({}, s));
 }
+
+const BUILTIN_PALETTE_PRESETS = {
+  "full-9": {
+    id: "full-9",
+    name: "Full 9-Slot (Scholarly Default)",
+    builtin: true,
+    slots: {
+      1: { hex: "#FFD400", name: "Yellow", label: "Noteworthy, Emphasis, Important, Directives", enabled: true },
+      2: { hex: "#F19837", name: "Orange", label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", enabled: true },
+      3: { hex: "#FF6666", name: "Red", label: "Reserved, Consequential Emphasis, Imperatives", enabled: true },
+      4: { hex: "#5FB236", name: "Green", label: "Results, Findings, Assertions, Outcomes, Effects", enabled: true },
+      5: { hex: "#2EA8E5", name: "Blue", label: "Framework, Theories, Concepts, Variables, Terms", enabled: true },
+      6: { hex: "#9956BE", name: "Deep Violet", label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", enabled: true },
+      7: { hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research", enabled: true },
+      8: { hex: "#7E8386", name: "Slate Gray", label: "Manavelins, Literature Abstracts, Archival Context", enabled: true },
+      9: { hex: "#FFFFFF", name: "Pure White", label: "Crisp White Standout Emphasis", enabled: true },
+      soft: { hex: "#B0B4BC", name: "Default Soft Gray", label: "Explicit Soft Gray", enabled: true },
+    },
+  },
+  "minimal-4": {
+    id: "minimal-4",
+    name: "Minimal 4-Slot (Fast Reading)",
+    builtin: true,
+    slots: {
+      1: { hex: "#FFD400", name: "Key Claims", label: "Central thesis, core claims, and directives", enabled: true },
+      2: { hex: "#F19837", name: "Orange", label: "Questions, Ethics, Conflict, Doubt", enabled: false },
+      3: { hex: "#FF6666", name: "Red", label: "Imperatives", enabled: false },
+      4: { hex: "#5FB236", name: "Findings", label: "Empirical results, evidence, and outcomes", enabled: true },
+      5: { hex: "#2EA8E5", name: "Concepts", label: "Theoretical frameworks, variables, and definitions", enabled: true },
+      6: { hex: "#9956BE", name: "Methods", label: "Design, sample, and analytical procedures", enabled: false },
+      7: { hex: "#E56EEE", name: "Open Gaps", label: "Knowledge gaps, limitations, and further research", enabled: true },
+      8: { hex: "#7E8386", name: "Slate Gray", label: "Archival Context", enabled: false },
+      9: { hex: "#FFFFFF", name: "Pure White", label: "Standout Emphasis", enabled: false },
+      soft: { hex: "#B0B4BC", name: "Default Soft Gray", label: "Explicit Soft Gray", enabled: false },
+    },
+  },
+  "qualitative": {
+    id: "qualitative",
+    name: "Qualitative Coding",
+    builtin: true,
+    slots: {
+      1: { hex: "#FFD400", name: "In Vivo Quote", label: "Participant voice, vivid phrasing, lived language", enabled: true },
+      2: { hex: "#F19837", name: "Tension & Friction", label: "Contradictions, ambivalence, moral dilemmas", enabled: true },
+      3: { hex: "#FF6666", name: "Affect & Power", label: "Strong emotion, boundary policing, institutional power", enabled: true },
+      4: { hex: "#5FB236", name: "Recurring Theme", label: "Convergent patterns and emergent empirical themes", enabled: true },
+      5: { hex: "#2EA8E5", name: "Conceptual Code", label: "Sensitizing constructs, theoretical links, definitions", enabled: true },
+      6: { hex: "#9956BE", name: "Context & Arc", label: "Setting, chronology, procedural background, turning points", enabled: true },
+      7: { hex: "#E56EEE", name: "Analytic Memo", label: "Open questions, negative cases, follow-up probes", enabled: true },
+      8: { hex: "#7E8386", name: "Metadata", label: "Speaker context, archival provenance, logistics", enabled: true },
+      9: { hex: "#FFFFFF", name: "Exemplar", label: "Headline quote for manuscript vignette", enabled: true },
+      soft: { hex: "#B0B4BC", name: "Default Soft Gray", label: "Explicit Soft Gray", enabled: true },
+    },
+  },
+  "peer-review": {
+    id: "peer-review",
+    name: "Peer Review (Referee)",
+    builtin: true,
+    slots: {
+      1: { hex: "#FFD400", name: "Strengths", label: "Original contributions, clear writing, strong framing", enabled: true },
+      2: { hex: "#F19837", name: "Minor Revisions", label: "Clarity fixes, citation additions, phrasing suggestions", enabled: true },
+      3: { hex: "#FF6666", name: "Major Concern", label: "Substantive flaw, overclaim, or must-fix validity issue", enabled: true },
+      4: { hex: "#5FB236", name: "Rigorous Evidence", label: "Well-supported empirical claims and transparent reporting", enabled: true },
+      5: { hex: "#2EA8E5", name: "Theory & Literature", label: "Conceptual definitions, missing literature, construct alignment", enabled: true },
+      6: { hex: "#9956BE", name: "Methods & Stats", label: "Design, sampling, analytic assumptions, reproducibility", enabled: true },
+      7: { hex: "#E56EEE", name: "Future Scope", label: "Out-of-scope extensions or limitation acknowledgments", enabled: false },
+      8: { hex: "#7E8386", name: "Formatting", label: "Tables, figures, typos, style checks", enabled: false },
+      9: { hex: "#FFFFFF", name: "Summary Note", label: "Key decision point for referee letter", enabled: false },
+      soft: { hex: "#B0B4BC", name: "Default Soft Gray", label: "Explicit Soft Gray", enabled: false },
+    },
+  },
+};
 
 const DEFAULT_SETTINGS = {
   // Soft default dark-mode prose & note typography (opt-in by default so user themes are respected)
@@ -87,9 +179,11 @@ const DEFAULT_SETTINGS = {
   googleFontsFallback: true,
   perNoteFonts: {},
 
-  // Editable 9-slot palette + soft gray slot
+  // Editable 9-slot palette + soft gray slot + named multi-profile presets
   slots: cloneDefaultSlots(),
   softSlot: Object.assign({}, DEFAULT_SOFT_SLOT),
+  activePalettePreset: "full-9",
+  palettePresets: {},
 
   // Highlight & underline output
   // "auto" = Zotero-native <span style="background-color: #hex80"> in ZotFlow note tabs, <mark class="hl-..."> in regular Markdown
@@ -184,7 +278,7 @@ function convertDigestItemsToVisualBookGroups(items, slots = null, softSlot = nu
           hex: validHex(it.hex, "#64748B"),
           name: String(it.slotName || "Highlighted"),
           label: String(it.slotLabel || ""),
-          emoji: String(it.slotEmoji || "🎨"),
+          emoji: normalizeSlotEmoji(it.slotEmoji || "●"),
         },
         takeaways: [],
         quotes: [],
@@ -277,6 +371,37 @@ function buildStandaloneExcalidrawBento(title, groups, { theme = "dark", sourceN
     elements.push(el);
     return el;
   };
+  const pushEllipse = (x, y, w, h, stroke, bg, sw = 1.5, groupIds = []) => {
+    const el = {
+      id: nextId("e"),
+      type: "ellipse",
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.max(4, Math.round(w)),
+      height: Math.max(4, Math.round(h)),
+      angle: 0,
+      strokeColor: stroke,
+      backgroundColor: bg,
+      fillStyle: "solid",
+      strokeWidth: sw,
+      strokeStyle: "solid",
+      roughness: 0,
+      opacity: 100,
+      groupIds,
+      frameId: null,
+      roundness: { type: 2 },
+      seed: 5000 + seq * 23,
+      version: 1,
+      versionNonce: 6000 + seq * 37,
+      isDeleted: false,
+      boundElements: [],
+      updated: 1760000000000,
+      link: null,
+      locked: false,
+    };
+    elements.push(el);
+    return el;
+  };
   const pushText = (x, y, w, h, text, fs, color, groupIds = [], link = null) => {
     const clean = String(text || "").replace(/^(\s*)(#{1,6}\s)/gm, "$1＃ ");
     const el = {
@@ -361,8 +486,9 @@ function buildStandaloneExcalidrawBento(title, groups, { theme = "dark", sourceN
     const quoteBg = isLight ? "#ffffff" : mix(border, "#131722", 0.08);
     const headerTxt = isLight ? "#0f172a" : "#f8fafc";
 
-    const headText = `${g.slot?.emoji ? g.slot.emoji + " " : ""}${g.slot?.name || "Category"} (${g.quotes.length})`;
-    const headLines = wrap(headText, Math.floor(maxChars * 0.75));
+    const cleanSlotName = stripLeadingCardEmoji(g.slot?.name || "Category") || "Category";
+    const headText = `${cleanSlotName} (${g.quotes.length})`;
+    const headLines = wrap(headText, Math.floor(maxChars * 0.72));
     const headH = 14 + Math.ceil(headLines.length * 18 * 1.25) + (g.slot?.label ? 22 : 0) + 12;
 
     const qSpecs = g.quotes.slice(0, 14).map((q) => {
@@ -383,7 +509,8 @@ function buildStandaloneExcalidrawBento(title, groups, { theme = "dark", sourceN
     pushRect(cx, cy, colW, cardH, border, cardBg, 2, grp);
     pushRect(cx + 8, cy + 2, colW - 10, headH - 2, "transparent", headerBg, 0, grp, null, false);
     pushRect(cx + 2, cy + 2, 6, cardH - 4, "transparent", border, 0, grp, null, false);
-    pushText(cx + 22, cy + 14, colW - 40, Math.ceil(headLines.length * 18 * 1.25), headLines.join("\n"), 18, headerTxt, grp);
+    pushEllipse(cx + 22, cy + 18, 12, 12, border, hex, 1.4, grp);
+    pushText(cx + 40, cy + 14, colW - 58, Math.ceil(headLines.length * 18 * 1.25), headLines.join("\n"), 18, headerTxt, grp);
     if (g.slot?.label) {
       pushText(cx + 22, cy + 14 + Math.ceil(headLines.length * 18 * 1.25) + 2, colW - 40, 18, String(g.slot.label), 13, mutedText, grp);
     }
@@ -444,7 +571,8 @@ function escapeSvgXml(str) {
 
 function stripLeadingCardEmoji(str) {
   return String(str || "")
-    .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, "")
+    .replace(/<span[^>]*>\s*[\u25CF\u25CB\u25AA\u25AB\u2022]?\s*<\/span>/gi, "")
+    .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u25CF\u25CB\u25AA\u25AB\u2022\uFE0F\s]+/u, "")
     .trim();
 }
 
@@ -1209,7 +1337,7 @@ function extractCodedPassages(markdownText, slots, softSlot) {
           hex: slot ? validHex(slot.hex, hex) : hex,
           slotNum: slot ? slot.num : "custom",
           slotId,
-          slotEmoji: slot ? slot.emoji : "🎨",
+          slotEmoji: slot ? normalizeSlotEmoji(slot.emoji) : "●",
           slotName: slot ? slot.name : hex,
           slotLabel: slot ? slot.label : "Custom Color",
         });
@@ -1230,7 +1358,7 @@ function extractCodedPassages(markdownText, slots, softSlot) {
         const rawAttr = m[1] || "";
         const innerHtml = m[2] || "";
         const text = stripHtmlTags(innerHtml);
-        if (!text) continue;
+        if (!text || /^[\u25CF\u25CB\u25AA\u25AB\u2022]+$/.test(text)) continue;
         let markClass = "";
         let hex = "";
         if (pat.isMark) {
@@ -1273,7 +1401,7 @@ function extractCodedPassages(markdownText, slots, softSlot) {
           hex: slot ? validHex(slot.hex, hex || "#888888") : hex,
           slotNum: slot ? slot.num : "custom",
           slotId,
-          slotEmoji: slot ? slot.emoji : "🎨",
+          slotEmoji: slot ? normalizeSlotEmoji(slot.emoji) : "●",
           slotName: slot ? slot.name : hex,
           slotLabel: slot ? slot.label : "Custom Color",
         });
@@ -1324,7 +1452,8 @@ function formatDigestMarkdown(items, mode = "markdown", slots = null, softSlot =
   if (fmt === "boxes") {
     for (const g of groups) {
       const calloutType = `tnt-${g.slotNum || "custom"}`;
-      const head = `${g.emoji} ${g.name}${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
+      const dot = formatSlotDotHTML(g.hex);
+      const head = `${dot} ${g.name}${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
       out.push(`> [!${calloutType}] ${head}`);
       for (const it of g.items) {
         const tag =
@@ -1350,7 +1479,8 @@ function formatDigestMarkdown(items, mode = "markdown", slots = null, softSlot =
     out.push(`> [!abstract]- Taxonomy Digest (${items.length} coded passage${items.length === 1 ? "" : "s"})`);
   }
   for (const g of groups) {
-    const head = `${g.emoji} **${g.name}**${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
+    const dot = formatSlotDotHTML(g.hex);
+    const head = `${dot} **${g.name}**${g.label ? ` — ${g.label}` : ""} (${g.items.length})`;
     if (fmt === "callout") {
       out.push(`> ${head}`);
       for (const it of g.items) {
@@ -1616,13 +1746,16 @@ class TaxonomyDigestModal extends Modal {
       return;
     }
 
+    this.focusedIdx = -1;
+    this._currentFiltered = [];
+
     const sourceWrap =
       this.noteItems.length && this.pdfItems.length ? contentEl.createDiv({ cls: "tnt-digest-sources" }) : null;
 
     const searchInp = contentEl.createEl("input", {
       type: "search",
       cls: "tnt-digest-search",
-      placeholder: "Filter coded passages by keyword…",
+      placeholder: "Filter coded passages… (j/k move · 1–9 slot · 0 all · Enter jump · c copy)",
     });
 
     const pillWrap = contentEl.createDiv({ cls: "tnt-digest-pills" });
@@ -1692,10 +1825,14 @@ class TaxonomyDigestModal extends Modal {
         const b = pillWrap.createEl("button", {
           type: "button",
           cls: "tnt-digest-pill" + (this.activeSlotId === id ? " is-active" : ""),
-          text: label,
         });
+        if (hex) {
+          const dot = b.createSpan({ cls: "tnt-pill-dot" });
+          dot.style.backgroundColor = hex;
+          b.style.borderLeftColor = hex;
+        }
+        b.createSpan({ text: label });
         if (title) setObsTip(b, title);
-        if (hex) b.style.borderLeftColor = hex;
         b.addEventListener("click", () => {
           this.activeSlotId = id;
           renderPills();
@@ -1704,22 +1841,62 @@ class TaxonomyDigestModal extends Modal {
       };
       mkPill("all", `All (${this.allItems.length})`, "Show all coded passages", "");
       for (const b of counts.values()) {
-        mkPill(b.slotId, `${b.emoji} ${b.name} (${b.count})`, b.label || b.name, b.hex);
+        mkPill(b.slotId, `${b.name} (${b.count})`, b.label || b.name, b.hex);
       }
+    };
+
+    const focusRowAt = (idx) => {
+      if (!this._currentFiltered.length) {
+        this.focusedIdx = -1;
+        return;
+      }
+      this.focusedIdx = Math.max(0, Math.min(this._currentFiltered.length - 1, idx));
+      const nodes = listWrap.querySelectorAll(".tnt-digest-item");
+      nodes.forEach((n, i) => {
+        n.classList.toggle("is-focused", i === this.focusedIdx);
+        if (i === this.focusedIdx) {
+          try {
+            n.scrollIntoView({ block: "nearest" });
+          } catch (_) {}
+        }
+      });
+    };
+
+    const jumpToPassage = (it) => {
+      if (!it) return;
+      if (it.source !== "pdf" && this.editor && typeof this.editor.setCursor === "function" && it.line >= 0) {
+        try {
+          this.editor.setCursor({ line: it.line, ch: 0 });
+          if (typeof this.editor.scrollIntoView === "function") {
+            this.editor.scrollIntoView({ from: { line: it.line, ch: 0 }, to: { line: it.line, ch: 0 } }, true);
+          }
+          if (typeof this.editor.focus === "function") this.editor.focus();
+        } catch (_) {}
+      } else if (it.linkUrl) {
+        try {
+          window.open(it.linkUrl);
+        } catch (_) {}
+      }
+      this.close();
     };
 
     const renderList = () => {
       listWrap.empty();
       const filtered = getFiltered();
+      this._currentFiltered = filtered;
       if (!filtered.length) {
+        this.focusedIdx = -1;
         listWrap.createDiv({ cls: "tnt-modal-desc", text: "No passages match this filter." });
         return;
       }
-      for (const it of filtered) {
-        const row = listWrap.createDiv({ cls: "tnt-digest-item" });
+      filtered.forEach((it, idx) => {
+        const row = listWrap.createDiv({ cls: "tnt-digest-item" + (idx === this.focusedIdx ? " is-focused" : "") });
         row.style.borderLeftColor = it.hex;
         const meta = row.createDiv({ cls: "tnt-digest-meta" });
-        meta.createSpan({ cls: "tnt-digest-cat", text: `${it.slotEmoji} ${it.slotName}` });
+        const catSpan = meta.createSpan({ cls: "tnt-digest-cat" });
+        const catDot = catSpan.createSpan({ cls: "tnt-pill-dot" });
+        catDot.style.backgroundColor = it.hex;
+        catSpan.createSpan({ text: it.slotName });
         const modeLbl =
           it.kind === "highlight"
             ? "Highlight"
@@ -1743,22 +1920,10 @@ class TaxonomyDigestModal extends Modal {
           row.createDiv({ cls: "tnt-digest-comment", text: `Note: ${it.comment}` });
         }
         row.addEventListener("click", () => {
-          if (it.source !== "pdf" && this.editor && typeof this.editor.setCursor === "function" && it.line >= 0) {
-            try {
-              this.editor.setCursor({ line: it.line, ch: 0 });
-              if (typeof this.editor.scrollIntoView === "function") {
-                this.editor.scrollIntoView({ from: { line: it.line, ch: 0 }, to: { line: it.line, ch: 0 } }, true);
-              }
-              if (typeof this.editor.focus === "function") this.editor.focus();
-            } catch (_) {}
-          } else if (it.linkUrl) {
-            try {
-              window.open(it.linkUrl);
-            } catch (_) {}
-          }
-          this.close();
+          this.focusedIdx = idx;
+          jumpToPassage(it);
         });
-      }
+      });
     };
 
     searchInp.addEventListener("input", () => {
@@ -1837,12 +2002,66 @@ class TaxonomyDigestModal extends Modal {
 
     footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
 
+    // Keyboard-only digest navigation: j/k navigate, 1..9 toggle slot, 0 reset all, Enter jump, c copy quote+link
+    this._onDigestKeyDown = (ev) => {
+      const inInput =
+        document.activeElement &&
+        (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+      if (inInput) {
+        if (ev.key === "ArrowDown" || (ev.key === "Enter" && this._currentFiltered.length)) {
+          ev.preventDefault();
+          searchInp.blur();
+          focusRowAt(this.focusedIdx < 0 ? 0 : this.focusedIdx);
+        }
+        return;
+      }
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === "j" || ev.key === "ArrowDown") {
+        ev.preventDefault();
+        focusRowAt(this.focusedIdx < 0 ? 0 : this.focusedIdx + 1);
+      } else if (ev.key === "k" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        focusRowAt(this.focusedIdx <= 0 ? 0 : this.focusedIdx - 1);
+      } else if (ev.key === "Enter" && this.focusedIdx >= 0 && this._currentFiltered[this.focusedIdx]) {
+        ev.preventDefault();
+        jumpToPassage(this._currentFiltered[this.focusedIdx]);
+      } else if (ev.key === "c" && this.focusedIdx >= 0 && this._currentFiltered[this.focusedIdx]) {
+        ev.preventDefault();
+        const it = this._currentFiltered[this.focusedIdx];
+        const quote = `"${it.text}"${formatLinkSuffix(it)}`;
+        navigator.clipboard?.writeText?.(quote).then(() => new Notice("Copied quote + link.")).catch(() => {});
+      } else if (ev.key === "/") {
+        ev.preventDefault();
+        searchInp.focus();
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        this.activeSlotId = "all";
+        this.focusedIdx = -1;
+        renderPills();
+        renderList();
+      } else if (/^[1-9]$/.test(ev.key)) {
+        const targetItem = this.allItems.find((it) => String(it.slotNum) === ev.key);
+        if (targetItem) {
+          ev.preventDefault();
+          this.activeSlotId = this.activeSlotId === targetItem.slotId ? "all" : targetItem.slotId;
+          this.focusedIdx = -1;
+          renderPills();
+          renderList();
+        }
+      }
+    };
+    this.modalEl?.addEventListener?.("keydown", this._onDigestKeyDown);
+
     renderSources();
     renderPills();
     renderList();
   }
 
   onClose() {
+    if (this._onDigestKeyDown) {
+      this.modalEl?.removeEventListener?.("keydown", this._onDigestKeyDown);
+      this._onDigestKeyDown = null;
+    }
     this.contentEl.empty();
   }
 }
@@ -1867,12 +2086,12 @@ function formatTaxonomyCodebookMD(payload, slots, softSlot, { title = "Semantic 
   for (const s of slotList) {
     const hex = validHex(s.hex, "#FFD400");
     lines.push(
-      `| ${s.num} | \`Alt+${s.num}\` | <span style="color: ${hex}">${s.emoji || "🎨"} **${escCell(s.name)}**</span> | \`${hex}\` | ${escCell(s.name)} | ${escCell(s.label)} | ${s.enabled !== false ? "Yes" : "Hidden"} |`
+      `| ${s.num} | \`Alt+${s.num}\` | ${formatSlotDotHTML(hex)} <span style="color: ${hex}">**${escCell(s.name)}**</span> | \`${hex}\` | ${escCell(s.name)} | ${escCell(s.label)} | ${s.enabled !== false ? "Yes" : "Hidden"} |`
     );
   }
   const softHex = validHex(soft.hex, "#B0B4BC");
   lines.push(
-    `| soft | \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji || "🩶"} **${escCell(soft.name)}**</span> | \`${softHex}\` | ${escCell(soft.name)} | ${escCell(soft.label)} | ${soft.enabled !== false ? "Yes" : "Hidden"} |`
+    `| soft | \`Alt+Shift+8\` | ${formatSlotDotHTML(softHex)} <span style="color: ${softHex}">**${escCell(soft.name)}**</span> | \`${softHex}\` | ${escCell(soft.name)} | ${escCell(soft.label)} | ${soft.enabled !== false ? "Yes" : "Hidden"} |`
   );
   lines.push(
     "",
@@ -1989,7 +2208,7 @@ function parseSharedTaxonomyInput(rawText) {
       String(c || "")
         .replace(/<[^>]+>/g, "")
         .replace(/[*`]/g, "")
-        .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+/u, "")
+        .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u25CF\u25CB\u25AA\u25AB\u2022\uFE0F\s]+/u, "")
         .trim();
 
     let name = "";
@@ -2236,6 +2455,75 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
 
     // ── 2. Editable 10-slot palette ─────────────────────────────────────────
     new Setting(containerEl).setName("Semantic color palette (Alt+1..9 & Alt+Shift+8)").setHeading();
+
+    // Multi-Profile Palette Presets (Built-in + User-Saved, portable via Codebook .md)
+    const presetSetting = new Setting(containerEl)
+      .setName("Palette preset profile")
+      .setDesc("Switch between built-in profiles (Full 9-Slot, Minimal 4-Slot, Qualitative Coding, Peer Review) or save your current palette as a reusable preset.");
+    const allPresets = this.plugin.getAllPalettePresets();
+    let selectedPresetId = this.plugin.settings.activePalettePreset || "full-9";
+    if (!allPresets[selectedPresetId]) selectedPresetId = "full-9";
+    let presetDd = null;
+    presetSetting.addDropdown((dd) => {
+      presetDd = dd;
+      for (const p of Object.values(allPresets)) {
+        dd.addOption(p.id, p.builtin ? p.name : `★ ${p.name}`);
+      }
+      dd.setValue(selectedPresetId);
+      dd.onChange((v) => {
+        selectedPresetId = v;
+      });
+    });
+    presetSetting.addButton((b) =>
+      b
+        .setButtonText("Load Preset")
+        .setCta()
+        .onClick(async () => {
+          const ok = await this.plugin.loadPalettePreset(selectedPresetId);
+          if (ok) {
+            new Notice(`Loaded palette preset: ${allPresets[selectedPresetId]?.name || selectedPresetId}`);
+            this.display();
+          }
+        })
+    );
+    presetSetting.addButton((b) =>
+      b
+        .setButtonText("Delete")
+        .setTooltip("Delete selected custom preset (built-in presets cannot be deleted)")
+        .onClick(async () => {
+          const ok = await this.plugin.deletePalettePreset(selectedPresetId);
+          if (ok) {
+            new Notice("Deleted custom palette preset.");
+            this.display();
+          } else {
+            new Notice("Built-in presets cannot be deleted.");
+          }
+        })
+    );
+
+    let newPresetName = "";
+    new Setting(containerEl)
+      .setName("Save current palette as named preset")
+      .setDesc("Captures all 10 slots (hex, names, meanings, and Show checkboxes). Custom presets are also included when exporting a Codebook (.md).")
+      .addText((tx) =>
+        tx
+          .setPlaceholder("e.g. Ethnography Fieldwork")
+          .onChange((v) => {
+            newPresetName = v;
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("+ Save Preset").onClick(async () => {
+          const clean = String(newPresetName || "").trim();
+          if (!clean) {
+            new Notice("Enter a name for your palette preset first.");
+            return;
+          }
+          const saved = await this.plugin.saveCurrentAsPalettePreset(clean);
+          new Notice(`Saved palette preset "${saved.name}".`);
+          this.display();
+        })
+      );
 
     containerEl.createEl("p", {
       cls: "tnt-modal-desc",
@@ -2670,6 +2958,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   onunload() {
     this.hideFloatingBar();
+    this.hideAiSpanHoverBar?.();
+    this.disarmStickyFormatPainter?.();
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(GFONT_ID)?.remove();
     try {
@@ -2703,12 +2993,71 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     } else {
       this.settings.slots = DEFAULT_SLOTS.map((def, i) => {
         const merged = Object.assign({}, def, this.settings.slots[i] || {});
+        merged.emoji = normalizeSlotEmoji(merged.emoji);
         merged.enabled = merged.enabled !== false;
         return merged;
       });
     }
     this.settings.softSlot = Object.assign({}, DEFAULT_SOFT_SLOT, this.settings.softSlot || {});
+    this.settings.softSlot.emoji = normalizeSlotEmoji(this.settings.softSlot.emoji);
     this.settings.softSlot.enabled = this.settings.softSlot.enabled !== false;
+    if (!this.settings.palettePresets || typeof this.settings.palettePresets !== "object") {
+      this.settings.palettePresets = {};
+    }
+  }
+
+  getAllPalettePresets() {
+    const out = {};
+    for (const [k, v] of Object.entries(BUILTIN_PALETTE_PRESETS)) {
+      out[k] = v;
+    }
+    const custom = this.settings.palettePresets || {};
+    for (const [k, v] of Object.entries(custom)) {
+      if (v && typeof v === "object" && v.slots) {
+        out[k] = Object.assign({ id: k, builtin: false }, v);
+      }
+    }
+    return out;
+  }
+
+  async loadPalettePreset(presetId) {
+    const all = this.getAllPalettePresets();
+    const preset = all[presetId];
+    if (!preset || !preset.slots) return false;
+    await this.applyImportedPalette({ version: 1, slots: preset.slots });
+    this.settings.activePalettePreset = presetId;
+    await this.saveSettings();
+    return true;
+  }
+
+  async saveCurrentAsPalettePreset(name) {
+    const clean = String(name || "").trim();
+    if (!clean) throw new Error("Preset name is required");
+    const slug = "custom_" + clean.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 32) || `custom_${Date.now().toString(36)}`;
+    const exported = this.exportPaletteJSON();
+    if (!this.settings.palettePresets || typeof this.settings.palettePresets !== "object") {
+      this.settings.palettePresets = {};
+    }
+    this.settings.palettePresets[slug] = {
+      id: slug,
+      name: clean,
+      builtin: false,
+      slots: exported.slots,
+    };
+    this.settings.activePalettePreset = slug;
+    await this.saveSettings();
+    return this.settings.palettePresets[slug];
+  }
+
+  async deletePalettePreset(presetId) {
+    if (!presetId || BUILTIN_PALETTE_PRESETS[presetId]) return false;
+    if (!this.settings.palettePresets || !this.settings.palettePresets[presetId]) return false;
+    delete this.settings.palettePresets[presetId];
+    if (this.settings.activePalettePreset === presetId) {
+      this.settings.activePalettePreset = "full-9";
+    }
+    await this.saveSettings();
+    return true;
   }
 
   getVisibleSlots() {
@@ -2739,7 +3088,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       label: this.settings.softSlot.label,
       enabled: this.settings.softSlot.enabled !== false,
     };
-    return {
+    const out = {
       version: 1,
       prose: {
         enabled: !!this.settings.softProseEnabled,
@@ -2750,6 +3099,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       underlineThickness: this.settings.underlineThickness || "2px",
       slots,
     };
+    if (this.settings.activePalettePreset) {
+      out.activePreset = this.settings.activePalettePreset;
+    }
+    if (this.settings.palettePresets && Object.keys(this.settings.palettePresets).length) {
+      out.presets = this.settings.palettePresets;
+    }
+    return out;
   }
 
   exportTaxonomyCodebookMarkdown(title = "Semantic Highlighting Taxonomy Codebook") {
@@ -2826,6 +3182,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (typeof inc.label === "string") this.settings.softSlot.label = inc.label.trim();
         if (typeof inc.enabled === "boolean") this.settings.softSlot.enabled = inc.enabled;
       }
+    }
+    if (obj.presets && typeof obj.presets === "object") {
+      if (!this.settings.palettePresets || typeof this.settings.palettePresets !== "object") {
+        this.settings.palettePresets = {};
+      }
+      for (const [k, v] of Object.entries(obj.presets)) {
+        if (v && typeof v === "object" && v.slots && !BUILTIN_PALETTE_PRESETS[k]) {
+          this.settings.palettePresets[k] = Object.assign({ id: k, name: v.name || k, builtin: false }, v);
+        }
+      }
+    }
+    if (typeof obj.activePreset === "string" && obj.activePreset.trim()) {
+      this.settings.activePalettePreset = obj.activePreset.trim();
     }
     await this.saveSettings();
     this.injectDynamicStyles();
@@ -3076,6 +3445,58 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     } else {
       this.applyTextColor(editor, last.hex);
     }
+  }
+
+  toggleStickyFormatPainter() {
+    if (this._stickyPainter) {
+      this.disarmStickyFormatPainter();
+      new Notice("Format Painter stopped.");
+      return false;
+    }
+    if (!this._lastAction) {
+      new Notice("Apply any taxonomy color, highlight, or underline first, then press Alt+Shift+R to lock Format Painter.");
+      return false;
+    }
+    this._stickyPainter = Object.assign({}, this._lastAction);
+    this.renderStickyPainterBadge();
+    return true;
+  }
+
+  disarmStickyFormatPainter() {
+    this._stickyPainter = null;
+    if (this._painterBadgeEl) {
+      this._painterBadgeEl.remove();
+      this._painterBadgeEl = null;
+    }
+  }
+
+  renderStickyPainterBadge() {
+    if (this._painterBadgeEl) {
+      this._painterBadgeEl.remove();
+      this._painterBadgeEl = null;
+    }
+    if (!this._stickyPainter || typeof document === "undefined") return;
+    const act = this._stickyPainter;
+    const hex = act.slot?.hex || act.hex || "#FFD400";
+    const slotMatch = act.slot || matchColorToSlot(hex, "", this.settings.slots, this.settings.softSlot);
+    const modeLbl = act.mode === "highlight" ? "Highlight" : act.mode === "underline" ? "Underline" : "Text";
+    const badge = document.createElement("div");
+    badge.className = "tnt-painter-badge";
+    const dot = document.createElement("span");
+    dot.className = "tnt-pill-dot";
+    dot.style.backgroundColor = hex;
+    badge.appendChild(dot);
+    const txt = document.createElement("span");
+    txt.textContent = `🖌️ Painter: ${slotMatch?.name || hex} (${modeLbl}) · Esc / Alt+Shift+R to stop`;
+    badge.appendChild(txt);
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "tnt-painter-stop";
+    stopBtn.textContent = "×";
+    stopBtn.addEventListener("click", () => this.disarmStickyFormatPainter());
+    badge.appendChild(stopBtn);
+    document.body.appendChild(badge);
+    this._painterBadgeEl = badge;
   }
 
   clearHighlightOnly(editor) {
@@ -3542,12 +3963,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     ];
     for (const s of visibleSlots) {
       const hex = validHex(s.hex, "#FFD400");
-      rows.push(`| \`Alt+${s.num}\` | <span style="color: ${hex}">${s.emoji} **${s.name}**</span> | \`${hex}\` | ${s.label || ""} |`);
+      rows.push(`| \`Alt+${s.num}\` | ${formatSlotDotHTML(hex)} <span style="color: ${hex}">**${s.name}**</span> | \`${hex}\` | ${s.label || ""} |`);
     }
     if (showSoft) {
       const soft = this.settings.softSlot;
       const softHex = validHex(soft.hex, "#B0B4BC");
-      rows.push(`| \`Alt+Shift+8\` | <span style="color: ${softHex}">${soft.emoji} **${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
+      rows.push(`| \`Alt+Shift+8\` | ${formatSlotDotHTML(softHex)} <span style="color: ${softHex}">**${soft.name}**</span> | \`${softHex}\` | ${soft.label || ""} |`);
     }
     const tableMd = rows.join("\n") + "\n";
     if (nonDestructive) this.insertBlockAfterSelectionOrCursor(ed, tableMd);
@@ -3751,7 +4172,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     this.addCommand({
       id: "taxonomy-text-soft-gray",
-      name: "Taxonomy Text Color: 🩶 Default Soft Gray",
+      name: "Taxonomy Text Color: ● Default Soft Gray",
       hotkeys: [{ modifiers: ["Alt", "Shift"], key: "8" }],
       callback: () => this.applyTextColor(null, this.settings.softSlot.hex),
     });
@@ -3782,6 +4203,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       name: "Taxonomy: ↻ Repeat Last Applied Color, Highlight, or Underline",
       hotkeys: [{ modifiers: ["Alt"], key: "r" }],
       callback: () => this.repeatLastStyle(null),
+    });
+
+    this.addCommand({
+      id: "taxonomy-sticky-format-painter",
+      name: "Taxonomy: 🖌️ Toggle Sticky Format Painter (Auto-Apply Last Style on Select)",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "r" }],
+      callback: () => this.toggleStickyFormatPainter(),
     });
 
     this.addCommand({
@@ -4005,6 +4433,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (!this.settings.showContextMenu) return;
         const sel = editor?.getSelection?.() || "";
         const activeFile = this.app.workspace.getActiveFile?.() || null;
+        const visibleSlots = this.getVisibleSlots();
         if (!sel) {
           menu.addSeparator();
           this.addTaxonomyCardSubmenu(menu, editor);
@@ -4019,7 +4448,58 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
               .setTitle("📋 Copy Note for Zotero (Keep Colors)")
               .onClick(() => this.copyMarkdownForZotero(editor))
           );
-          const bridge = this.getTriageBridge();
+          // Human-in-the-Loop AI Zing Span Controls (Promote / Re-Slot / Dismiss) when cursor touches a data-tnt-ai="1" span
+        if (editor && typeof editor.getValue === "function" && typeof editor.posToOffset === "function") {
+          try {
+            const fullText = editor.getValue();
+            const curOffset = editor.posToOffset(editor.getCursor());
+            const aiSpan = findAiSpanAtOffset(fullText, curOffset);
+            if (aiSpan) {
+              menu.addSeparator();
+              menu.addItem((item) => {
+                item.setTitle("✨ AI Zing Span Controls");
+                if (typeof item.setSubmenu === "function") {
+                  const sub = item.setSubmenu();
+                  sub.addItem((si) =>
+                    si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
+                      const nextText = promoteAiSpanInText(editor.getValue(), aiSpan);
+                      if (nextText !== editor.getValue()) {
+                        editor.setValue(nextText);
+                        new Notice("✓ Promoted AI Zing span to manual highlight.");
+                      }
+                    })
+                  );
+                  sub.addSeparator();
+                  for (const s of visibleSlots) {
+                    sub.addItem((si) =>
+                      si.setTitle(`🎨 Re-Slot → ● ${s.name}`).onClick(() => {
+                        const nextText = reslotAiSpanInText(editor.getValue(), aiSpan, s, {
+                          backgroundAlpha: this.settings.backgroundAlpha || "80",
+                        });
+                        if (nextText !== editor.getValue()) {
+                          editor.setValue(nextText);
+                          new Notice(`🎨 Re-slotted AI span to ${s.name}.`);
+                        }
+                      })
+                    );
+                  }
+                  sub.addSeparator();
+                  sub.addItem((si) =>
+                    si.setTitle("× Dismiss AI Span (Keep Plain Text)").onClick(() => {
+                      const nextText = dismissAiSpanInText(editor.getValue(), aiSpan);
+                      if (nextText !== editor.getValue()) {
+                        editor.setValue(nextText);
+                        new Notice("Dismissed AI Zing span.");
+                      }
+                    })
+                  );
+                }
+              });
+            }
+          } catch (_) {}
+        }
+
+        const bridge = this.getTriageBridge();
           if (bridge && activeFile instanceof TFile && activeFile.extension === "md") {
             menu.addItem((item) =>
               item
@@ -4036,7 +4516,6 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
         menu.addSeparator();
 
-        const visibleSlots = this.getVisibleSlots();
         const showSoft = this.isSoftSlotVisible();
 
         // 1. Text Color submenu
@@ -4059,7 +4538,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
                 if (visibleSlots.length) sub.addSeparator();
                 sub.addItem((si) =>
                   si
-                    .setTitle(`🩶 ${this.settings.softSlot.name} (Alt+Shift+8)`)
+                    .setTitle(`● ${this.settings.softSlot.name} (Alt+Shift+8)`)
                     .onClick(() => this.applyTextColor(editor, this.settings.softSlot.hex))
                 );
               }
@@ -4127,6 +4606,57 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
                 .onClick(() => this.playWordPronunciation(pron))
             );
           }
+        }
+
+        // Human-in-the-Loop AI Zing Span Controls (Promote / Re-Slot / Dismiss) when cursor touches a data-tnt-ai="1" span
+        if (editor && typeof editor.getValue === "function" && typeof editor.posToOffset === "function") {
+          try {
+            const fullText = editor.getValue();
+            const curOffset = editor.posToOffset(editor.getCursor());
+            const aiSpan = findAiSpanAtOffset(fullText, curOffset);
+            if (aiSpan) {
+              menu.addSeparator();
+              menu.addItem((item) => {
+                item.setTitle("✨ AI Zing Span Controls");
+                if (typeof item.setSubmenu === "function") {
+                  const sub = item.setSubmenu();
+                  sub.addItem((si) =>
+                    si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
+                      const nextText = promoteAiSpanInText(editor.getValue(), aiSpan);
+                      if (nextText !== editor.getValue()) {
+                        editor.setValue(nextText);
+                        new Notice("✓ Promoted AI Zing span to manual highlight.");
+                      }
+                    })
+                  );
+                  sub.addSeparator();
+                  for (const s of visibleSlots) {
+                    sub.addItem((si) =>
+                      si.setTitle(`🎨 Re-Slot → ● ${s.name}`).onClick(() => {
+                        const nextText = reslotAiSpanInText(editor.getValue(), aiSpan, s, {
+                          backgroundAlpha: this.settings.backgroundAlpha || "80",
+                        });
+                        if (nextText !== editor.getValue()) {
+                          editor.setValue(nextText);
+                          new Notice(`🎨 Re-slotted AI span to ${s.name}.`);
+                        }
+                      })
+                    );
+                  }
+                  sub.addSeparator();
+                  sub.addItem((si) =>
+                    si.setTitle("× Dismiss AI Span (Keep Plain Text)").onClick(() => {
+                      const nextText = dismissAiSpanInText(editor.getValue(), aiSpan);
+                      if (nextText !== editor.getValue()) {
+                        editor.setValue(nextText);
+                        new Notice("Dismissed AI Zing span.");
+                      }
+                    })
+                  );
+                }
+              });
+            }
+          } catch (_) {}
         }
 
         const bridge = this.getTriageBridge();
@@ -5742,6 +6272,121 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._barEl = bar;
   }
 
+  hideAiSpanHoverBar() {
+    if (this._aiHoverHideTimer) {
+      window.clearTimeout(this._aiHoverHideTimer);
+      this._aiHoverHideTimer = null;
+    }
+    if (this._aiHoverEl) {
+      this._aiHoverEl.remove();
+      this._aiHoverEl = null;
+    }
+  }
+
+  showAiSpanHoverBar(domEl) {
+    if (!domEl || typeof document === "undefined") return;
+    if (this._aiHoverHideTimer) {
+      window.clearTimeout(this._aiHoverHideTimer);
+      this._aiHoverHideTimer = null;
+    }
+    const spanText = String(domEl.textContent || "").trim();
+    if (!spanText) return;
+    this.hideAiSpanHoverBar();
+
+    const rect = domEl.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+    const pill = document.createElement("div");
+    pill.className = "tnt-ai-hover-bar";
+    pill.addEventListener("mouseenter", () => {
+      if (this._aiHoverHideTimer) {
+        window.clearTimeout(this._aiHoverHideTimer);
+        this._aiHoverHideTimer = null;
+      }
+    });
+    pill.addEventListener("mouseleave", () => {
+      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 200);
+    });
+
+    const applyAction = async (mode, targetSlot = null) => {
+      const leaf = this.app.workspace.getMostRecentLeaf?.();
+      const file = leaf?.view?.file || this.app.workspace.getActiveFile?.();
+      const ed = this.getActiveEditorAnyView();
+      const transform = (docText) => {
+        const span = findAiSpanByInnerText(docText, spanText);
+        if (!span) return docText;
+        if (mode === "promote") return promoteAiSpanInText(docText, span);
+        if (mode === "reslot" && targetSlot) {
+          return reslotAiSpanInText(docText, span, targetSlot, {
+            backgroundAlpha: this.settings.backgroundAlpha || "80",
+          });
+        }
+        if (mode === "dismiss") return dismissAiSpanInText(docText, span);
+        return docText;
+      };
+      if (ed && typeof ed.getValue === "function") {
+        const cur = ed.getValue();
+        const next = transform(cur);
+        if (next !== cur) ed.setValue(next);
+      } else if (file && this.app.vault?.process) {
+        await this.app.vault.process(file, transform);
+      }
+      this.hideAiSpanHoverBar();
+      if (mode === "promote") new Notice("✓ Promoted AI Zing span to manual highlight.");
+      else if (mode === "reslot" && targetSlot) new Notice(`🎨 Re-slotted AI span to ${targetSlot.name}.`);
+      else if (mode === "dismiss") new Notice("Dismissed AI Zing span.");
+    };
+
+    const btnProm = document.createElement("button");
+    btnProm.type = "button";
+    btnProm.className = "tnt-ai-hover-btn is-promote";
+    btnProm.textContent = "✓ Promote";
+    setObsTip(btnProm, "Promote to manual highlight (keeps color, removes [AI] tag)");
+    btnProm.addEventListener("click", () => applyAction("promote"));
+    pill.appendChild(btnProm);
+
+    const swatchTray = document.createElement("span");
+    swatchTray.className = "tnt-ai-reslot-tray";
+    swatchTray.hidden = true;
+    for (const s of this.getVisibleSlots()) {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "tnt-ai-reslot-dot";
+      dot.style.backgroundColor = s.hex;
+      setObsTip(dot, `Re-slot to ${s.name}`);
+      dot.addEventListener("click", () => applyAction("reslot", s));
+      swatchTray.appendChild(dot);
+    }
+
+    const btnReslot = document.createElement("button");
+    btnReslot.type = "button";
+    btnReslot.className = "tnt-ai-hover-btn";
+    btnReslot.textContent = "🎨 Re-Slot";
+    setObsTip(btnReslot, "Change this AI span to a different taxonomy color");
+    btnReslot.addEventListener("click", () => {
+      swatchTray.hidden = !swatchTray.hidden;
+    });
+    pill.appendChild(btnReslot);
+    pill.appendChild(swatchTray);
+
+    const btnDismiss = document.createElement("button");
+    btnDismiss.type = "button";
+    btnDismiss.className = "tnt-ai-hover-btn is-dismiss";
+    btnDismiss.textContent = "× Dismiss";
+    setObsTip(btnDismiss, "Remove this AI highlight while keeping the text");
+    btnDismiss.addEventListener("click", () => applyAction("dismiss"));
+    pill.appendChild(btnDismiss);
+
+    document.body.appendChild(pill);
+    const pw = pill.offsetWidth || 210;
+    const ph = pill.offsetHeight || 28;
+    const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
+    const top = rect.top - ph - 6 > 8 ? rect.top - ph - 6 : rect.bottom + 6;
+    pill.style.left = `${Math.round(left)}px`;
+    pill.style.top = `${Math.round(top)}px`;
+    this._aiHoverEl = pill;
+  }
+
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
@@ -5804,6 +6449,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         const sel = ed?.getSelection?.() || "";
         const minChars = Math.max(1, parseInt(this.settings.floatingBarMinChars, 10) || 2);
         if (sel.trim().length >= minChars) {
+          if (this._stickyPainter && evt.type === "mouseup") {
+            this.repeatLastStyle(ed, noteLeaf);
+            this.hideFloatingBar();
+            return;
+          }
           const cmView = ed?.cm || noteLeaf.view?.editor?.cm || noteLeaf.view?.editor?.editor?.cm;
           this.showFloatingBar(ed, cmView, noteLeaf);
         } else {
@@ -5816,9 +6466,26 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.registerDomEvent(document, "keyup", (evt) => {
       if (evt.key === "Escape") {
         this.hideFloatingBar();
+        this.hideAiSpanHoverBar();
+        if (this._stickyPainter) this.disarmStickyFormatPainter();
         return;
       }
       scheduleCheck(evt);
+    });
+    // Human-in-the-Loop Hover Controls on [data-tnt-ai="1"] Zing spans (Reading View & Live Preview)
+    this.registerDomEvent(document, "mouseover", (evt) => {
+      const target = evt.target?.closest?.('[data-tnt-ai="1"]');
+      if (!target) return;
+      const inView = target.closest(".markdown-preview-view, .cm-content");
+      if (!inView) return;
+      this.showAiSpanHoverBar(target);
+    });
+    this.registerDomEvent(document, "mouseout", (evt) => {
+      if (!this._aiHoverEl) return;
+      const related = evt.relatedTarget;
+      if (related && (this._aiHoverEl.contains(related) || related.closest?.('[data-tnt-ai="1"]'))) return;
+      if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
+      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 260);
     });
     this.registerDomEvent(
       document,
@@ -6012,4 +6679,83 @@ module.exports._helpers = {
   renderTaxonomyKeyCardSVG,
   formatTaxonomyCodebookMD,
   parseSharedTaxonomyInput,
+  formatSlotDotHTML,
+  isNearWhiteHex,
+  stripLeadingCardEmoji,
+  findAiSpanAtOffset,
+  findAiSpanByInnerText,
+  promoteAiSpanInText,
+  reslotAiSpanInText,
+  dismissAiSpanInText,
 };
+
+function findAiSpanAtOffset(docText, offset) {
+  const s = String(docText || "");
+  const re = /<(mark|span|u)\b([^>]*\bdata-tnt-ai=["']1["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const start = m.index;
+    const end = m.index + m[0].length;
+    if (offset >= start && offset <= end) {
+      return { start, end, full: m[0], tag: m[1].toLowerCase(), attrs: m[2], inner: m[3] };
+    }
+  }
+  return null;
+}
+
+function findAiSpanByInnerText(docText, targetPlainText) {
+  const s = String(docText || "");
+  const needle = String(targetPlainText || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!needle) return null;
+  const re = /<(mark|span|u)\b([^>]*\bdata-tnt-ai=["']1["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const plain = stripHtmlTags(m[3]).replace(/\s+/g, " ").trim().toLowerCase();
+    if (plain === needle || (needle.length >= 12 && plain.includes(needle))) {
+      return { start: m.index, end: m.index + m[0].length, full: m[0], tag: m[1].toLowerCase(), attrs: m[2], inner: m[3] };
+    }
+  }
+  return null;
+}
+
+function promoteAiSpanInText(docText, span) {
+  if (!span) return String(docText || "");
+  const s = String(docText || "");
+  const cleanAttrs = span.attrs
+    .replace(/\s*\bdata-tnt-ai=["']1["']/gi, "")
+    .replace(/\s*\btitle=["']\[AI\][^"']*["']/gi, "");
+  const promoted = `<${span.tag}${cleanAttrs}>${span.inner}</${span.tag}>`;
+  return s.slice(0, span.start) + promoted + s.slice(span.end);
+}
+
+function reslotAiSpanInText(docText, span, targetSlot, { backgroundAlpha = "80" } = {}) {
+  if (!span || !targetSlot) return String(docText || "");
+  const s = String(docText || "");
+  const hex = validHex(targetSlot.hex, "#FFD400");
+  const alpha = /^[0-9a-f]{2}$/i.test(String(backgroundAlpha || "")) ? String(backgroundAlpha).toLowerCase() : "80";
+  let attrs = span.attrs;
+  if (span.tag === "mark") {
+    const markCls = targetSlot.mark || `hl-slot-${targetSlot.num || "1"}`;
+    if (/\bclass=["'][^"']*["']/i.test(attrs)) {
+      attrs = attrs.replace(/\bclass=["'][^"']*["']/i, `class="${markCls}"`);
+    } else {
+      attrs = ` class="${markCls}"` + attrs;
+    }
+  } else if (span.tag === "u") {
+    attrs = attrs.replace(/text-decoration-color:\s*[^;"']+/i, `text-decoration-color: ${hex}`);
+  } else {
+    if (/background-color:/i.test(attrs)) {
+      attrs = attrs.replace(/background-color:\s*[^;"']+/i, `background-color: ${hex.toLowerCase()}${alpha}`);
+    } else if (/color:/i.test(attrs)) {
+      attrs = attrs.replace(/color:\s*[^;"']+/i, `color: ${hex}`);
+    }
+  }
+  const updated = `<${span.tag}${attrs}>${span.inner}</${span.tag}>`;
+  return s.slice(0, span.start) + updated + s.slice(span.end);
+}
+
+function dismissAiSpanInText(docText, span) {
+  if (!span) return String(docText || "");
+  const s = String(docText || "");
+  return s.slice(0, span.start) + span.inner + s.slice(span.end);
+}

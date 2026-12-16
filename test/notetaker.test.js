@@ -98,9 +98,14 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.equal(zotlitItems[1].linkUrl, "zotero://open-pdf/groups/4488267/items/PDF00002?page=22&annotation=ANN00002");
 
       const boxesMd = h.formatDigestMarkdown(zotlitItems, "boxes");
-      assert.ok(boxesMd.includes("> [!tnt-4] 🟢 Green"));
-      assert.ok(boxesMd.includes("> [!tnt-5] 🔵 Blue"));
+      assert.ok(boxesMd.includes('> [!tnt-4] <span style="color: #5FB236;">●</span> Green'));
+      assert.ok(boxesMd.includes('> [!tnt-5] <span style="color: #2EA8E5;">●</span> Blue'));
       assert.ok(boxesMd.includes("zotero://open-pdf/library/items/PDF00001?page=14&annotation=ANN00001"));
+      // Pure White (#FFFFFF) gets .tnt-dot-glyph contrast class; legacy 🌸 stripped cleanly
+      assert.ok(h.formatSlotDotHTML("#FFFFFF").includes('class="tnt-dot-glyph"'));
+      assert.equal(h.formatSlotDotHTML("#E56EEE"), '<span style="color: #E56EEE;">●</span>');
+      assert.equal(h.stripLeadingCardEmoji("🌸 Bright Magenta"), "Bright Magenta");
+      assert.equal(h.stripLeadingCardEmoji('<span style="color: #E56EEE;">●</span> Bright Magenta'), "Bright Magenta");
 
       const mockApp = {
         workspace: {
@@ -425,6 +430,113 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.ok(menuTitlesZeroSel.some((t) => /Insert Taxonomy Card/.test(t)), "Insert Taxonomy Card must appear with empty selection");
       assert.ok(menuTitlesZeroSel.some((t) => /Note Font/.test(t)), "Note Font must appear with empty selection");
       assert.ok(menuTitlesZeroSel.some((t) => /Copy Note for Zotero/.test(t)), "Copy Note for Zotero must appear with empty selection");
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      delete globalThis.document;
+      delete globalThis.window;
+    }
+  });
+
+  it("v1.9.0 true-color circular dots, legacy flower import upgrade, Multi-Profile Palette Presets, and HITL Zing span controls", async () => {
+    const origLoad = Module._load;
+    const stub = createStubObsidian();
+    Module._load = function (req) {
+      if (req === "obsidian") return stub;
+      return origLoad.apply(this, arguments);
+    };
+
+    const listeners = {};
+    globalThis.window = {};
+    globalThis.document = {
+      body: { classList: { contains: () => false } },
+      getElementById: () => null,
+      createElement: () => ({ id: "", textContent: "", remove() {} }),
+      head: { appendChild() {} },
+    };
+
+    try {
+      const PluginClass = require("../main.js");
+      const h = PluginClass._helpers;
+
+      // 1. Zero 🌸 in defaults/output; pure white gets .tnt-dot-glyph; decorative dot spans ignored by extractCodedPassages
+      const mockApp = {
+        workspace: {
+          on: (ev, cb) => { listeners[ev] = cb; return { ev }; },
+          getMostRecentLeaf: () => null,
+        },
+        plugins: { plugins: {} },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-notetaker", version: "1.9.0" });
+      await plugin.onload();
+
+      for (const s of plugin.settings.slots) {
+        assert.equal(s.emoji, "●", `Slot ${s.num} default emoji must be crisp ●`);
+        assert.ok(!String(s.emoji || "").includes("🌸"));
+      }
+      await plugin.saveCurrentAsPalettePreset("My Custom Preset");
+      const codebookMd = plugin.exportTaxonomyCodebookMarkdown();
+      assert.ok(!codebookMd.includes("🌸"), "Codebook MD must never emit 🌸");
+      assert.ok(codebookMd.includes('<span style="color: #E56EEE;">●</span>'), "Slot 7 must emit exact-hex circular dot");
+      assert.ok(codebookMd.includes('class="tnt-dot-glyph"'), "Pure White slot 9 must include .tnt-dot-glyph class");
+      assert.ok(codebookMd.includes('"activePreset": "custom_my_custom_preset"'), "Codebook JSON must carry activePreset");
+      assert.ok(codebookMd.includes('"My Custom Preset"'), "Codebook JSON must carry custom presets");
+
+      // Decorative dot spans inside tables/callouts must NOT be extracted as coded passages
+      const extracted = h.extractCodedPassages(
+        '| `7` | <span style="color: #E56EEE;">●</span> **Bright Magenta** | Gaps |\nReal passage: <mark class="hl-magenta">Future work needed.</mark>',
+        plugin.settings.slots,
+        plugin.settings.softSlot
+      );
+      assert.equal(extracted.length, 1, "Decorative dot span must be ignored by extractCodedPassages");
+      assert.equal(extracted[0].text, "Future work needed.");
+
+      // 2. Backwards-compatible import of legacy 🌸 Codebook upgrades cleanly
+      const legacyCodebook = [
+        "| Key | Color | Meaning |",
+        "| :---: | :--- | :--- |",
+        "| `Alt+7` | 🌸 **Bright Magenta** (`#E56EEE`) | Legacy Knowledge Gaps |",
+      ].join("\n");
+      const parsedLegacy = h.parseSharedTaxonomyInput(legacyCodebook);
+      assert.ok(parsedLegacy && parsedLegacy.payload && parsedLegacy.payload.slots && parsedLegacy.payload.slots["7"]);
+      assert.equal(parsedLegacy.payload.slots["7"].hex, "#E56EEE");
+      assert.equal(parsedLegacy.payload.slots["7"].label, "Legacy Knowledge Gaps");
+
+      // 3. Built-in Multi-Profile Palette Presets
+      const allPresets = plugin.getAllPalettePresets();
+      assert.ok(allPresets["full-9"] && allPresets["minimal-4"] && allPresets["qualitative"] && allPresets["peer-review"], "All 4 built-in presets must exist");
+      assert.equal(await plugin.loadPalettePreset("minimal-4"), true);
+      const enabledNums = plugin.settings.slots.filter((s) => s.enabled !== false).map((s) => s.num);
+      assert.equal(enabledNums.length, 4, "Minimal 4-Slot preset should enable exactly 4 slots");
+
+      // 4. Human-in-the-Loop Zing Span Controls (Promote / Re-Slot / Dismiss)
+      const aiDoc = 'Intro <mark class="hl-yellow" data-tnt-ai="1" title="[AI] Yellow: Core claim">calibrated trust</mark> outro.';
+      const foundByOffset = h.findAiSpanAtOffset(aiDoc, aiDoc.indexOf("calibrated") + 2);
+      assert.ok(foundByOffset, "findAiSpanAtOffset must locate AI span at cursor");
+      assert.equal(foundByOffset.inner, "calibrated trust");
+
+      const foundByText = h.findAiSpanByInnerText(aiDoc, "calibrated trust");
+      assert.ok(foundByText && foundByText.start === foundByOffset.start);
+
+      const promoted = h.promoteAiSpanInText(aiDoc, foundByOffset);
+      assert.ok(!promoted.includes("data-tnt-ai"), "Promote must strip data-tnt-ai marker");
+      assert.ok(!promoted.includes('title="[AI]'), "Promote must strip AI tooltip");
+      assert.ok(promoted.includes('<mark class="hl-yellow">calibrated trust</mark>'), "Promote must preserve highlight & text");
+
+      const greenSlot = plugin.settings.slots.find((s) => s.num === "4");
+      const reslotted = h.reslotAiSpanInText(aiDoc, foundByOffset, greenSlot);
+      assert.ok(reslotted.includes('class="hl-green"'), "Re-Slot must update highlight class to target slot");
+      assert.ok(reslotted.includes("calibrated trust") && reslotted.includes('data-tnt-ai="1"'));
+
+      const dismissed = h.dismissAiSpanInText(aiDoc, foundByOffset);
+      assert.equal(dismissed, "Intro calibrated trust outro.", "Dismiss must unwrap span cleanly preserving exact text");
+
+      // 5. Sticky Format Painter command registered
+      assert.ok(
+        plugin._commands.some((c) => c.id === "taxonomy-sticky-format-painter"),
+        "Sticky Format Painter command must be registered"
+      );
 
       plugin.onunload();
     } finally {

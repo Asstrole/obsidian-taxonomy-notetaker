@@ -1,6 +1,6 @@
 {
   "name": "obsidian-taxonomy-notetaker",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Keyboard-first semantic text colors, background highlights, colored underlines, floating Aa formatting menu, and studio audio pronunciation for Obsidian.",
   "main": "main.js",
   "scripts": {

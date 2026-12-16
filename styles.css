@@ -8,6 +8,118 @@
   line-height: 1.25;
 }
 
+.tnt-dot-glyph {
+  display: inline-block;
+  line-height: 1;
+  -webkit-text-stroke: 0.75px rgba(15, 23, 42, 0.55);
+  text-shadow: 0 0 1px rgba(15, 23, 42, 0.65);
+}
+
+.theme-dark .tnt-dot-glyph {
+  -webkit-text-stroke: 0.5px rgba(148, 163, 184, 0.45);
+  text-shadow: none;
+}
+
+.tnt-pill-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  flex-shrink: 0;
+}
+
+.tnt-digest-item.is-focused {
+  border-color: var(--interactive-accent, #2ea8e5);
+  background: var(--background-modifier-hover, rgba(46, 168, 229, 0.14));
+  outline: none;
+}
+
+/* Sticky Format Painter Badge */
+.tnt-painter-badge {
+  position: fixed;
+  right: 18px;
+  bottom: 34px;
+  z-index: 9998;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--background-secondary, #1e2026);
+  border: 1px solid var(--interactive-accent, #38bdf8);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.tnt-painter-stop {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+}
+
+/* Human-in-the-Loop AI Zing Hover Promotion Bar */
+.tnt-ai-hover-bar {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: var(--background-secondary, #1e2026);
+  border: 1px solid var(--background-modifier-border, #484c58);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+}
+
+.tnt-ai-hover-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-normal);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.3;
+}
+
+.tnt-ai-hover-btn.is-promote {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.18);
+}
+
+.tnt-ai-hover-btn.is-dismiss {
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.tnt-ai-reslot-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+}
+
+.tnt-ai-reslot-dot {
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  cursor: pointer;
+}
+
 /* 1. Floating 3-Mode Swatch Bar */
 body .tnt-floating-bar {
   position: fixed;

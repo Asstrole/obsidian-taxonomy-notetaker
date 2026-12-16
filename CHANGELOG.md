@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.0 — 2026-12-16
+
+- **Universal True-Color Circular Dot Standard (Zero Flower / Mismatched Color Emojis):**
+  - Replaced legacy emoji dots (including the Slot 7 Bright Magenta flower workaround) across default slots, digest outputs, legend tables, Codebooks, and vector cards with crisp **exact-hex circular dots** (`<span style="color: #HEX;">●</span>`, with `.tnt-dot-glyph` outline contrast for Pure White `#FFFFFF` on light themes, and true-color vector `<circle>` / Excalidraw `ellipse` dots in SVG/Excalidraw).
+  - Kept full backwards-compatible legacy import recognition in `parseSharedTaxonomyInput` and `stripLeadingCardEmoji`, automatically upgrading older Codebooks and summaries on import, while guarding `extractCodedPassages` to ignore decorative 1-char dot spans.
+- **Multi-Profile Palette Presets (Portable via Codebook `.md`):**
+  - Added 4 built-in named presets (**Full 9-Slot**, **Minimal 4-Slot**, **Qualitative Coding**, **Peer Review**) plus custom user-saved named presets in Settings (`Save Current as Preset`, `Load`, `Delete`), cleanly serialized inside `tnt-palette-v1` JSON & Codebook `.md` exports.
+- **Human-in-the-Loop AI Zing Span Controls (`✓ Promote`, `🎨 Re-Slot`, `× Dismiss`):**
+  - Hovering or right-clicking any `data-tnt-ai="1"` AI-coded span now offers 1-click **`✓ Promote to Manual`** (strips `data-tnt-ai` & AI tooltip while keeping the highlight), **`🎨 Re-Slot`** (reassign to any active taxonomy color), or **`× Dismiss`** (cleanly unwrap while preserving exact text).
+- **Keyboard-Only Digest Navigation & Sticky Format Painter (`Alt+Shift+R`):**
+  - Navigate the **Taxonomy Digest Modal** completely hands-free (`j`/`k` move selection, `1..9` toggle slot filters, `0` reset, `Enter` jump to passage, `c` copy quote+link, `/` focus search).
+  - Added **Sticky Format Painter (`Alt+Shift+R`)** displaying a sleek active pill badge that continuously applies your last style on `mouseup` until disarmed with `Escape` or `Alt+Shift+R`.
+
 ## 1.8.1 — 2026-12-15
 
 - **100% Native Obsidian Dark Multi-Line Tooltips Everywhere:**
