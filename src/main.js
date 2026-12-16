@@ -220,6 +220,8 @@ const DEFAULT_SETTINGS = {
   aiIncludeTooltips: true,
   aiShowStylePreview: true,
   aiPermitLayering: false,
+  atelierUnlocked: false,
+  showAtelierThemes: true,
 };
 
 function getEnabledModesFromSettings(settings) {
@@ -2350,6 +2352,61 @@ class PaletteImportModal extends Modal {
   }
 }
 
+class TaxonomyQuickStartModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "? Quick Start — Researcher Suite in 60 Seconds" });
+    contentEl.createEl("p", {
+      cls: "tnt-modal-desc",
+      text: "Zero configuration or external downloads required. Try every feature interactively inside a temporary CC-BY 4.0 sandbox note:",
+    });
+
+    const steps = [
+      {
+        kicker: "1. Instant Semantic Coding (Alt+1..9)",
+        body: "Select any phrase or sentence in a note to surface the floating 3-mode palette (Text Color · Highlight · Colored Underline), or press Alt+1..9 directly.",
+      },
+      {
+        kicker: "2. Verbatim AI Semantic Zing (✨ Zing)",
+        body: "Select any 60+ character paragraph when Taxonomy PDF Triage is active to surface the frosted-glass ✨ Zing strip below your selection with 4 layered recipes.",
+      },
+      {
+        kicker: "3. Visual Summary Cards & Offline Visual Books (Zero AI)",
+        body: "Click 📊 on the floating palette (or run Build Offline Visual Book) to compile coded passages into compact SVG Summary Cards, Markdown callouts, or full Visual Books.",
+      },
+      {
+        kicker: "4. Collector Easter Egg (Epoché!)",
+        body: "Press Alt+Shift+E or rapid-click the ✨ sparkle icon 5× to shimmer-unlock all 4 museum-grade Atelier Visual Book Themes across the Researcher Suite.",
+      },
+    ];
+
+    for (const st of steps) {
+      const box = contentEl.createDiv({ cls: "tnt-qs-step" });
+      box.createDiv({ cls: "tnt-qs-kicker", text: st.kicker });
+      box.createDiv({ text: st.body });
+    }
+
+    const actions = contentEl.createDiv({ cls: "tnt-modal-actions" });
+    const closeBtn = actions.createEl("button", { text: "Close" });
+    closeBtn.addEventListener("click", () => this.close());
+    const tryBtn = actions.createEl("button", { text: "🧪 Try 60-Second Live Playground", cls: "mod-cta" });
+    tryBtn.addEventListener("click", async () => {
+      this.close();
+      await this.plugin.launchLivePlayground();
+    });
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
 class TaxonomyNotetakerSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -2362,6 +2419,81 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     containerEl.addClass("tnt-settings-root");
 
     new Setting(containerEl).setName("Taxonomy Note-Taker").setHeading();
+
+    // ── 0. Unified Researcher Suite Control Strip & 60-Second Playground ────
+    const suite = this.plugin.getSuiteHealthStatus();
+    const strip = containerEl.createDiv({ cls: "tnt-suite-strip" });
+    const topRow = strip.createDiv({ cls: "tnt-suite-strip-top" });
+    const titleWrap = topRow.createDiv({ cls: "tnt-suite-title" });
+    const sparkle = titleWrap.createSpan({ cls: "tnt-sparkle-glyph", text: "✨" });
+    setObsTip(sparkle, "Researcher Suite Health (Tip: rapid-click 5× or press Alt+Shift+E for a scholarly surprise)");
+    sparkle.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.plugin.recordSparkleClick(strip, () => this.display());
+    });
+    titleWrap.createSpan({ text: "Researcher Suite Health & Onboarding" });
+
+    const badges = topRow.createDiv({ cls: "tnt-suite-badges" });
+    for (const item of suite.companions) {
+      const pill = badges.createSpan({
+        cls: "tnt-suite-badge" + (item.active ? " is-on" : ""),
+        text: `${item.active ? "🟢" : "⚪"} ${item.label}${item.version ? ` v${item.version}` : ""}`,
+      });
+      setObsTip(pill, item.tooltip);
+    }
+
+    const byokRow = strip.createDiv({ cls: "tnt-suite-byok" });
+    byokRow.createSpan({ text: `🔑 Shared AI Provider: ${suite.providerSummary}` });
+    if (this.plugin.isAtelierUnlocked()) {
+      byokRow.createSpan({ text: "· 🎨 4 Atelier Collector Themes Unlocked" });
+    }
+
+    const actRow = strip.createDiv({ cls: "tnt-suite-actions" });
+    const playBtn = actRow.createEl("button", { text: "🧪 Try 60-Second Live Playground", cls: "mod-cta" });
+    setObsTip(playBtn, "Create and open an interactive CC-BY 4.0 sample note with 3 short paragraphs to test Alt+1..9, ✨ Zing, Summary Cards, and Visual Books immediately");
+    playBtn.addEventListener("click", async () => {
+      await this.plugin.launchLivePlayground();
+    });
+
+    const qsBtn = actRow.createEl("button", { text: "? Quick Start" });
+    qsBtn.addEventListener("click", () => {
+      new TaxonomyQuickStartModal(this.app, this.plugin).open();
+    });
+
+    const syncSuiteBtn = actRow.createEl("button", { text: "🔄 Sync Palette Across Suite" });
+    setObsTip(syncSuiteBtn, "Push your live 9-slot Note-Taker palette immediately to Taxonomy PDF Triage and Taxonomy Constellation");
+    syncSuiteBtn.addEventListener("click", async () => {
+      const count = await this.plugin.syncPaletteAcrossSuite();
+      new Notice(
+        count > 0
+          ? `Synced live 9-slot palette across ${count} companion plugin${count === 1 ? "" : "s"}.`
+          : "Palette saved. Enable Taxonomy PDF Triage or Taxonomy Constellation to sync across companions."
+      );
+      this.display();
+    });
+
+    if (this.plugin.isAtelierUnlocked()) {
+      const pillWrap = strip.createDiv({ cls: "tnt-atelier-pills" });
+      for (const lbl of [
+        "📐 1890s Blueprint Cyanotype",
+        "📜 Illuminated Manuscript Parchment",
+        "🟥 Swiss Bauhaus Grid",
+        "🌃 Obsidian Synthwave",
+      ]) {
+        pillWrap.createSpan({ cls: "tnt-atelier-pill", text: lbl });
+      }
+      new Setting(containerEl)
+        .setName("Show unlocked Atelier Collector Themes across suite")
+        .setDesc("Displays the 4 museum-grade Atelier themes inside Visual Book & Panoramic Mural theme pickers (unlocked via 5× ✨ or Alt+Shift+E).")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (val) => {
+            this.plugin.settings.showAtelierThemes = val;
+            await this.plugin.saveSettings();
+            this.plugin.propagateAtelierStateToSuite(this.plugin.isAtelierUnlocked(), val);
+          })
+        );
+    }
 
     // ── 1. Default note prose & typography ─────────────────────────────────
     new Setting(containerEl).setName("Default note prose & typography").setHeading();
@@ -2947,6 +3079,21 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._barTimer = null;
     this._pronAudioCache = new Map();
     this._activePronAudio = null;
+    this._sparkleTapTimes = [];
+    if (this.settings.atelierUnlocked) {
+      globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    }
+
+    this.api = {
+      version: this.manifest?.version || "1.10.0",
+      getSlots: () => this.getVisibleSlots(),
+      exportPaletteJSON: () => this.exportPaletteJSON(),
+      importPaletteJSON: (p) => this.applyImportedPalette(p),
+      isAtelierUnlocked: () => this.isAtelierUnlocked(),
+      isAtelierShown: () => this.settings.showAtelierThemes !== false,
+      unlockAtelierThemes: (opts) => this.unlockAtelierThemes(opts),
+      launchLivePlayground: () => this.launchLivePlayground(),
+    };
 
     this.injectDynamicStyles();
     this.registerCommands();
@@ -4298,6 +4445,28 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         const cmView = ed?.cm || leaf?.view?.editor?.cm;
         const rect = this.getSelectionRect(cmView);
         this.runAiZingOnSelection(ed, leaf, rect);
+      },
+    });
+
+    this.addCommand({
+      id: "taxonomy-open-live-playground",
+      name: "Taxonomy: 🧪 Try 60-Second Live Playground (CC-BY Sandbox Note)",
+      callback: () => this.launchLivePlayground(),
+    });
+
+    this.addCommand({
+      id: "taxonomy-quick-start-guide",
+      name: "Taxonomy: ? Open 60-Second Quick Start Guide",
+      callback: () => new TaxonomyQuickStartModal(this.app, this).open(),
+    });
+
+    this.addCommand({
+      id: "taxonomy-unlock-atelier-epoche",
+      name: "Taxonomy: ✨ Epoché — Toggle / Unlock Atelier Collector Themes",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "e" }],
+      callback: () => {
+        const target = this._barEl || this._aiBarEl || (typeof document !== "undefined" ? document.querySelector(".tnt-suite-strip") : null);
+        this.unlockAtelierThemes({ targetEl: target });
       },
     });
 
@@ -5853,8 +6022,18 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         const pill = document.createElement("button");
         pill.type = "button";
         pill.className = "tnt-ai-zing-btn tnt-ai-compact-pill";
-        pill.textContent = "✨ AI Zing ▾";
-        setZingTip(pill, "Open AI Semantic Highlighting controls (or click to expand)");
+        const spGlyph = document.createElement("span");
+        spGlyph.className = "tnt-sparkle-glyph";
+        spGlyph.textContent = "✨";
+        spGlyph.addEventListener("click", (ev) => {
+          if (this.recordSparkleClick(bar)) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        });
+        pill.appendChild(spGlyph);
+        pill.appendChild(document.createTextNode(" AI Zing ▾"));
+        setZingTip(pill, "Open AI Semantic Highlighting controls (or rapid-click ✨ 5× for Atelier themes)");
         const openFull = (e) => {
           if (e) {
             e.preventDefault();
@@ -5885,7 +6064,25 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const zingBtn = document.createElement("button");
       zingBtn.type = "button";
       zingBtn.className = "tnt-ai-zing-btn";
-      zingBtn.textContent = "✨ Zing";
+      const zingSparkle = document.createElement("span");
+      zingSparkle.className = "tnt-sparkle-glyph";
+      zingSparkle.textContent = "✨";
+      zingSparkle.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const unlockedNow = this.recordSparkleClick(bar);
+        if (!unlockedNow && this._sparkleTapTimes && this._sparkleTapTimes.length === 1) {
+          // Wait briefly on single sparkle tap; clicking the 'Zing' label runs immediately
+          window.setTimeout(() => {
+            if (this._sparkleTapTimes && this._sparkleTapTimes.length === 1) {
+              this._sparkleTapTimes = [];
+              this.runAiZingOnSelection(ed, noteLeaf, rect);
+            }
+          }, 340);
+        }
+      });
+      zingBtn.appendChild(zingSparkle);
+      zingBtn.appendChild(document.createTextNode(" Zing"));
       setZingTip(zingBtn, `AI semantic-highlight this selection verbatim with ${curStyle.label} · ${curDensity.label}${modelHint}`);
       zingBtn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -6524,6 +6721,249 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     );
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncAllLeafNoteFonts()));
     this.syncAllLeafNoteFonts();
+  }
+
+  // ── 1.10.0 Unified Suite Health, Atelier Unlock Shimmer & 60-Sec Playground ──
+
+  isAtelierUnlocked() {
+    if (this.settings.atelierUnlocked || globalThis.__ASSTROLE_ATELIER_UNLOCKED__) return true;
+    const plugins = this.app?.plugins?.plugins || {};
+    if (plugins["taxonomy-pdf-triage"]?.settings?.atelierUnlocked) return true;
+    if (plugins["taxonomy-constellation"]?.settings?.atelierUnlocked) return true;
+    return false;
+  }
+
+  propagateAtelierStateToSuite(unlocked, showThemes = true) {
+    if (unlocked) globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    const plugins = this.app?.plugins?.plugins || {};
+    for (const id of ["taxonomy-pdf-triage", "taxonomy-constellation"]) {
+      const p = plugins[id];
+      if (p && p.settings) {
+        p.settings.atelierUnlocked = Boolean(unlocked);
+        p.settings.showAtelierThemes = Boolean(showThemes);
+        if (typeof p.saveSettings === "function") {
+          Promise.resolve(p.saveSettings()).catch(() => {});
+        }
+      }
+    }
+  }
+
+  playPrismaticShimmer(targetEl) {
+    const el =
+      targetEl ||
+      this._barEl ||
+      this._aiBarEl ||
+      (typeof document !== "undefined" ? document.querySelector(".tnt-suite-strip") : null);
+    if (!el || !el.classList) return;
+    el.classList.remove("is-prismatic-shimmer");
+    void el.offsetWidth;
+    el.classList.add("is-prismatic-shimmer");
+    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+      window.setTimeout(() => {
+        try {
+          el.classList.remove("is-prismatic-shimmer");
+        } catch (_) {}
+      }, 1550);
+    }
+  }
+
+  async unlockAtelierThemes({ targetEl = null, silent = false } = {}) {
+    const wasUnlocked = this.settings.atelierUnlocked;
+    this.settings.atelierUnlocked = true;
+    this.settings.showAtelierThemes = true;
+    await this.saveSettings();
+    this.propagateAtelierStateToSuite(true, true);
+    this.playPrismaticShimmer(targetEl);
+    if (!silent) {
+      new Notice(
+        wasUnlocked
+          ? "✨ Epoché! Atelier Collector Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
+          : "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes across the Researcher Suite!",
+        5500
+      );
+    }
+    return true;
+  }
+
+  recordSparkleClick(targetEl = null, onUnlocked = null) {
+    const now = Date.now();
+    this._sparkleTapTimes = (this._sparkleTapTimes || []).filter((t) => now - t <= 2200);
+    this._sparkleTapTimes.push(now);
+    if (this._sparkleTapTimes.length >= 5) {
+      this._sparkleTapTimes = [];
+      this.unlockAtelierThemes({ targetEl }).then(() => {
+        if (typeof onUnlocked === "function") onUnlocked();
+      });
+      return true;
+    }
+    return false;
+  }
+
+  getSuiteHealthStatus() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const bridgePlugin =
+      plugins["zotlit-zotflow-bridge"] ||
+      plugins["obsidian-zotlit-zotflow-bridge"] ||
+      plugins["zotflow"] ||
+      null;
+    const triagePlugin = plugins["taxonomy-pdf-triage"] || null;
+    const constPlugin = plugins["taxonomy-constellation"] || null;
+
+    const companions = [
+      {
+        id: "bridge",
+        label: "Bridge",
+        active: Boolean(bridgePlugin),
+        version: bridgePlugin?.manifest?.version || "",
+        tooltip: bridgePlugin
+          ? "Zotero ⇄ Obsidian literature bridge active"
+          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+      },
+      {
+        id: "notetaker",
+        label: "Note-Taker",
+        active: true,
+        version: this.manifest?.version || "1.10.0",
+        tooltip: "Taxonomy Note-Taker active (canonical 9-slot semantic palette)",
+      },
+      {
+        id: "triage",
+        label: "Triage",
+        active: Boolean(triagePlugin),
+        version: triagePlugin?.manifest?.version || "",
+        tooltip: triagePlugin
+          ? "Taxonomy PDF Triage active (AI Zing, PDF Triage & Visual Books ready)"
+          : "Optional: install Taxonomy PDF Triage for verbatim PDF auto-highlighting, ✨ Zing & Visual Books",
+      },
+      {
+        id: "constellation",
+        label: "Constellation",
+        active: Boolean(constPlugin),
+        version: constPlugin?.manifest?.version || "",
+        tooltip: constPlugin
+          ? "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)"
+          : "Optional: install Taxonomy Constellation for cross-corpus synthesis & Swanson bridge discovery",
+      },
+    ];
+
+    let providerSummary = "Offline / Manual Mode (Zero AI required)";
+    const srcSettings = triagePlugin?.settings || constPlugin?.settings || null;
+    if (srcSettings) {
+      const prov = String(srcSettings.provider || "gemini").toLowerCase();
+      if (prov === "anthropic") {
+        providerSummary = `Anthropic Claude (${srcSettings.anthropicModel || "claude-sonnet-5-5"})`;
+      } else if (prov === "openai") {
+        const isLocal = /localhost|127\.0\.0\.1|11434|1234/i.test(String(srcSettings.openaiBaseURL || ""));
+        providerSummary = `${isLocal ? "Local LLM" : "OpenAI-Compatible"} (${srcSettings.openaiModel || "qwen2.5:7b"})`;
+      } else {
+        providerSummary = `Google Gemini (${srcSettings.geminiModel || "gemini-3.8-flash"})`;
+      }
+    }
+
+    return { companions, providerSummary };
+  }
+
+  async syncPaletteAcrossSuite() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const payload = this.exportPaletteJSON();
+    let syncedCount = 0;
+
+    const triage = plugins["taxonomy-pdf-triage"];
+    if (triage) {
+      if (typeof triage.syncPaletteFromNoteTaker === "function") {
+        await triage.syncPaletteFromNoteTaker();
+        syncedCount++;
+      } else if (triage.settings) {
+        triage.settings.paletteSource = "auto";
+        if (typeof triage.saveSettings === "function") await triage.saveSettings();
+        syncedCount++;
+      }
+    }
+
+    const constellation = plugins["taxonomy-constellation"];
+    if (constellation) {
+      if (typeof constellation.refreshCompanionPalette === "function") {
+        await constellation.refreshCompanionPalette(payload);
+      }
+      syncedCount++;
+    }
+    return syncedCount;
+  }
+
+  buildPlaygroundMarkdown() {
+    const slotByNum = (num, fb) => {
+      const found = (this.settings.slots || DEFAULT_SLOTS).find((s) => String(s.num) === String(num));
+      return validHex(found?.hex, fb).toLowerCase();
+    };
+    const h4 = slotByNum("4", "#5FB236");
+    const h5 = slotByNum("5", "#2EA8E5");
+    const h2 = slotByNum("2", "#F19837");
+    const h7 = slotByNum("7", "#E56EEE");
+    const iso = new Date().toISOString().slice(0, 10);
+
+    return [
+      "---",
+      'title: "60-Second Live Playground — Urban Microclimate Sensors & Civic Adaptation"',
+      'citekey: "sandbox2026microclimate"',
+      "year: 2026",
+      `created: "${iso}"`,
+      "tags:",
+      "  - taxonomy-playground",
+      "  - cc-by-sandbox",
+      "---",
+      "",
+      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "",
+      "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
+      "> 1. **10s — Manual Palette (`Alt+1..9`):** Select any sentence in **Section 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
+      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Section 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key when Taxonomy PDF Triage is enabled).",
+      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Section 3 is already pre-coded below. Click **`📊`** on the floating palette (or run **`Taxonomy: Insert Visual Taxonomy Summary Card`** / **`Build Offline Visual Book`**) to generate visual outputs with **zero API key**!",
+      "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to shimmer-unlock all 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
+      "",
+      "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
+      "",
+      "Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].",
+      "",
+      "## 2. Empirical Cooling & Governance Dynamics *(Select this paragraph to test `✨ Zing`)*",
+      "",
+      "Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points while directly informing hyperlocal misting-station hours [p. 21].",
+      "",
+      "## 3. Pre-Coded Synthesis Paragraph *(Ready right now for `📊` Summary Card, Offline Visual Book & Constellation!)*",
+      "",
+      `<span style="background-color: ${h5}40" title="Framework & Concepts">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}40" title="Empirical Findings">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}40" title="Tensions & Limits">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}40" title="Knowledge Gaps">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].`,
+      "",
+    ].join("\n");
+  }
+
+  async launchLivePlayground() {
+    const folder = "_Taxonomy_Playground";
+    const filePath = typeof normalizePath === "function"
+      ? normalizePath(`${folder}/60-Second Researcher Suite Playground.md`)
+      : `${folder}/60-Second Researcher Suite Playground.md`;
+    if (!this.app.vault.getAbstractFileByPath(folder)) {
+      try {
+        await this.app.vault.createFolder(folder);
+      } catch (_) {}
+    }
+    const md = this.buildPlaygroundMarkdown();
+    const existing = this.app.vault.getAbstractFileByPath(filePath);
+    let file;
+    if (existing && typeof this.app.vault.modify === "function") {
+      await this.app.vault.modify(existing, md);
+      file = existing;
+    } else {
+      file = await this.app.vault.create(filePath, md);
+    }
+    try {
+      const leaf = this.app.workspace.getLeaf?.(false) || this.app.workspace.getMostRecentLeaf?.();
+      if (leaf && typeof leaf.openFile === "function") {
+        await leaf.openFile(file);
+      } else if (typeof this.app.workspace.openLinkText === "function") {
+        await this.app.workspace.openLinkText(file.path, "", false);
+      }
+    } catch (_) {}
+    new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, 📊 Summary Cards, or Alt+Shift+E!");
+    return file;
   }
 
   // ── 5-Tier Studio Audio Pronunciation Engine ───────────────────────────────

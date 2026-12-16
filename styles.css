@@ -936,3 +936,139 @@ body .tnt-card-popover .tnt-fmt-sep {
   background: var(--background-modifier-border);
   margin: 3px 2px;
 }
+
+/* 7. Unified Researcher Suite Control Strip, Quick Start & Prismatic Atelier Shimmer (1.10.0) */
+@keyframes tntPrismaticShimmer {
+  0% {
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.7), 0 0 18px rgba(56, 189, 248, 0.45);
+    border-color: #38bdf8;
+  }
+  33% {
+    box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.85), 0 0 26px rgba(232, 121, 249, 0.55);
+    border-color: #e879f9;
+  }
+  66% {
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.85), 0 0 26px rgba(250, 204, 21, 0.5);
+    border-color: #facc15;
+  }
+  100% {
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.75), 0 0 14px rgba(52, 211, 153, 0.35);
+    border-color: #34d399;
+  }
+}
+
+.is-prismatic-shimmer {
+  animation: tntPrismaticShimmer 1.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tnt-sparkle-glyph {
+  display: inline-block;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.tnt-sparkle-glyph:hover {
+  transform: scale(1.22) rotate(8deg);
+}
+
+.tnt-suite-strip {
+  margin: 8px 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tnt-suite-strip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tnt-suite-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-normal);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tnt-suite-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tnt-suite-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+}
+
+.tnt-suite-badge.is-on {
+  border-color: rgba(52, 211, 153, 0.48);
+  background: rgba(16, 185, 129, 0.11);
+  color: var(--text-normal);
+}
+
+.tnt-suite-byok {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tnt-suite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tnt-atelier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.tnt-atelier-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: rgba(250, 204, 21, 0.1);
+  color: var(--text-normal);
+}
+
+.tnt-qs-step {
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tnt-qs-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--interactive-accent, #2ea8e5);
+  margin-bottom: 3px;
+}

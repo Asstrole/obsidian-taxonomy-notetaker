@@ -101,10 +101,10 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.ok(boxesMd.includes('> [!tnt-4] <span style="color: #5FB236;">●</span> Green'));
       assert.ok(boxesMd.includes('> [!tnt-5] <span style="color: #2EA8E5;">●</span> Blue'));
       assert.ok(boxesMd.includes("zotero://open-pdf/library/items/PDF00001?page=14&annotation=ANN00001"));
-      // Pure White (#FFFFFF) gets .tnt-dot-glyph contrast class; legacy 🌸 stripped cleanly
+      // Pure White (#FFFFFF) gets .tnt-dot-glyph contrast class; legacy U+1F338 stripped cleanly
       assert.ok(h.formatSlotDotHTML("#FFFFFF").includes('class="tnt-dot-glyph"'));
       assert.equal(h.formatSlotDotHTML("#E56EEE"), '<span style="color: #E56EEE;">●</span>');
-      assert.equal(h.stripLeadingCardEmoji("🌸 Bright Magenta"), "Bright Magenta");
+      assert.equal(h.stripLeadingCardEmoji("\u{1F338} Bright Magenta"), "Bright Magenta");
       assert.equal(h.stripLeadingCardEmoji('<span style="color: #E56EEE;">●</span> Bright Magenta'), "Bright Magenta");
 
       const mockApp = {
@@ -460,7 +460,7 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       const PluginClass = require("../main.js");
       const h = PluginClass._helpers;
 
-      // 1. Zero 🌸 in defaults/output; pure white gets .tnt-dot-glyph; decorative dot spans ignored by extractCodedPassages
+      // 1. Zero U+1F338 in defaults/output; pure white gets .tnt-dot-glyph; decorative dot spans ignored by extractCodedPassages
       const mockApp = {
         workspace: {
           on: (ev, cb) => { listeners[ev] = cb; return { ev }; },
@@ -473,11 +473,11 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
 
       for (const s of plugin.settings.slots) {
         assert.equal(s.emoji, "●", `Slot ${s.num} default emoji must be crisp ●`);
-        assert.ok(!String(s.emoji || "").includes("🌸"));
+        assert.ok(!String(s.emoji || "").includes("\u{1F338}"));
       }
       await plugin.saveCurrentAsPalettePreset("My Custom Preset");
       const codebookMd = plugin.exportTaxonomyCodebookMarkdown();
-      assert.ok(!codebookMd.includes("🌸"), "Codebook MD must never emit 🌸");
+      assert.ok(!codebookMd.includes("\u{1F338}"), "Codebook MD must never emit U+1F338");
       assert.ok(codebookMd.includes('<span style="color: #E56EEE;">●</span>'), "Slot 7 must emit exact-hex circular dot");
       assert.ok(codebookMd.includes('class="tnt-dot-glyph"'), "Pure White slot 9 must include .tnt-dot-glyph class");
       assert.ok(codebookMd.includes('"activePreset": "custom_my_custom_preset"'), "Codebook JSON must carry activePreset");
@@ -492,11 +492,11 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.equal(extracted.length, 1, "Decorative dot span must be ignored by extractCodedPassages");
       assert.equal(extracted[0].text, "Future work needed.");
 
-      // 2. Backwards-compatible import of legacy 🌸 Codebook upgrades cleanly
+      // 2. Backwards-compatible import of legacy U+1F338 Codebook upgrades cleanly
       const legacyCodebook = [
         "| Key | Color | Meaning |",
         "| :---: | :--- | :--- |",
-        "| `Alt+7` | 🌸 **Bright Magenta** (`#E56EEE`) | Legacy Knowledge Gaps |",
+        "| `Alt+7` | \u{1F338} **Bright Magenta** (`#E56EEE`) | Legacy Knowledge Gaps |",
       ].join("\n");
       const parsedLegacy = h.parseSharedTaxonomyInput(legacyCodebook);
       assert.ok(parsedLegacy && parsedLegacy.payload && parsedLegacy.payload.slots && parsedLegacy.payload.slots["7"]);
@@ -538,7 +538,25 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
         "Sticky Format Painter command must be registered"
       );
 
+      // 6. v1.10.0 Suite Health Strip, 60-Second Live Playground & 5x Sparkle / Alt+Shift+E Atelier Unlock
+      assert.ok(plugin._commands.some((c) => c.id === "taxonomy-open-live-playground"));
+      assert.ok(plugin._commands.some((c) => c.id === "taxonomy-unlock-atelier-epoche"));
+      const suite = plugin.getSuiteHealthStatus();
+      assert.equal(suite.companions.length, 4);
+      assert.equal(suite.companions.find((c) => c.id === "notetaker").active, true);
+
+      const sampleMd = plugin.buildPlaygroundMarkdown();
+      assert.ok(sampleMd.includes("sandbox2026microclimate") && sampleMd.includes("Alt+Shift+E"));
+      const samplePassages = h.extractCodedPassages(sampleMd, plugin.settings.slots, plugin.settings.softSlot);
+      assert.equal(samplePassages.length, 4, "Pre-coded Section 3 must yield 4 extractable passages immediately");
+
+      assert.equal(plugin.isAtelierUnlocked(), false);
+      for (let i = 0; i < 4; i++) assert.equal(plugin.recordSparkleClick(null), false);
+      assert.equal(plugin.recordSparkleClick(null), true, "5th rapid sparkle click must unlock Atelier themes");
+      assert.equal(plugin.isAtelierUnlocked(), true);
+
       plugin.onunload();
+      delete globalThis.__ASSTROLE_ATELIER_UNLOCKED__;
     } finally {
       Module._load = origLoad;
       delete globalThis.document;

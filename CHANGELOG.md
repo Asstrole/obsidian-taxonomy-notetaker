@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0 · 2026-12-16
+
+- **Unified Researcher Suite Health Strip & 1-Click Cross-Suite Palette Sync:**
+  - Added a compact passive companion detector header in Settings (`Bridge · Note-Taker · PDF Triage · Constellation`) displaying live version/connection pills, shared BYOK / Local Ollama provider status, and 1-click **`🔄 Sync Palette Across Suite`** pushing your live 9-slot palette directly to `Taxonomy PDF Triage` and `Taxonomy Constellation`.
+- **In-App 60-Second Zero-Download Live Playground (`🧪`) & `? Quick Start` Guide:**
+  - Added **`🧪 Try 60-Second Live Playground`** in Settings, `? Quick Start`, and Command Palette (`Taxonomy: 🧪 Launch 60-Second Live Playground`) creating a self-contained CC-BY 4.0 sandbox note (`_Taxonomy_Playground/60-Second Researcher Suite Playground.md`) pre-loaded with 3 short academic paragraphs so new users can test `Alt+1..9`, `✨ Zing`, and `📊 Insert Taxonomy Card` in under 60 seconds with zero downloads.
+- **Atelier Collector Themes Easter Egg (*Epoché!*):**
+  - Rapid 5× click on the **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks the 4 collector **Atelier Visual Book & Mural Themes** (*1890s Blueprint Cyanotype*, *Illuminated Manuscript Parchment*, *Swiss Bauhaus Grid*, and *Obsidian Synthwave*) across the Researcher Suite.
+- **Visual Documentation Upgrade:**
+  - Added pure-vector `docs/suite-architecture-onboarding.svg` and end-to-end 60-second onboarding walkthrough to `README.md`.
+
 ## 1.9.0 — 2026-12-16
 
 - **Universal True-Color Circular Dot Standard (Zero Flower / Mismatched Color Emojis):**
