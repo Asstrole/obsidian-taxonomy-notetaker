@@ -23,6 +23,19 @@ const ZF_READER_VIEW = "zotflow-zotero-reader-view";
 const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
+function setObsTip(el, text, pos = "top") {
+  if (!el || typeof el.setAttribute !== "function") return;
+  el.removeAttribute?.("title");
+  const clean = String(text || "").trim();
+  if (clean) {
+    el.setAttribute("aria-label", clean);
+    el.setAttribute("data-tooltip-position", pos);
+  } else {
+    el.removeAttribute?.("aria-label");
+    el.removeAttribute?.("data-tooltip-position");
+  }
+}
+
 const CURATED_FONTS = [
   { label: "Obsidian Default", value: "", google: null },
   { label: "Roboto Slab", value: '"Roboto Slab", Georgia, serif', google: "Roboto+Slab:wght@400;600;700" },
@@ -1681,7 +1694,7 @@ class TaxonomyDigestModal extends Modal {
           cls: "tnt-digest-pill" + (this.activeSlotId === id ? " is-active" : ""),
           text: label,
         });
-        if (title) b.title = title;
+        if (title) setObsTip(b, title);
         if (hex) b.style.borderLeftColor = hex;
         b.addEventListener("click", () => {
           this.activeSlotId = id;
@@ -2242,7 +2255,7 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       const showTd = tr.createEl("td", { cls: "tnt-show-cell" });
       const showCb = showTd.createEl("input", { type: "checkbox", cls: "tnt-show-check" });
       showCb.checked = slotObj.enabled !== false;
-      showCb.title = `Show ${slotObj.name || keyLabel} in palette & menus`;
+      setObsTip(showCb, `Show ${slotObj.name || keyLabel} in palette & menus`);
       showCb.addEventListener("change", async () => {
         slotObj.enabled = showCb.checked;
         await this.plugin.saveSettings();
@@ -5103,7 +5116,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     closeBtn.type = "button";
     closeBtn.className = "tnt-ai-dismiss";
     closeBtn.textContent = "×";
-    closeBtn.title = "Hide sample preview";
+    setObsTip(closeBtn, "Hide sample preview");
     closeBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -5129,7 +5142,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         sp.classList.add("is-ul");
         sp.style.borderBottom = `2px solid ${hx}`;
       }
-      sp.title = `${slot?.name || "Slot"} — ${slot?.label || ""}`;
+      setObsTip(sp, `${slot?.name || "Slot"} — ${slot?.label || ""}`);
       parent.appendChild(sp);
       return sp;
     };
@@ -5618,7 +5631,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       undoBtn.type = "button";
       undoBtn.className = "tnt-ai-chip";
       undoBtn.textContent = "↩ Undo";
-      undoBtn.title = "Restore the exact original selection";
+      setObsTip(undoBtn, "Restore the exact original selection");
       undoBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -5632,7 +5645,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         sparseBtn.type = "button";
         sparseBtn.className = "tnt-ai-chip";
         sparseBtn.textContent = "Try Sparse";
-        sparseBtn.title = "Re-run with Sparse density (~15–25% high-signal snippets only)";
+        setObsTip(sparseBtn, "Re-run with Sparse density (~15–25% high-signal snippets only)");
         sparseBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -5656,7 +5669,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         flipBtn.type = "button";
         flipBtn.className = "tnt-ai-chip";
         flipBtn.textContent = altLayer === "cross-code" ? "⇄ Cross-Code" : "== Same-Color";
-        flipBtn.title = `Re-run Layered style using ${altLayer === "cross-code" ? "Cross-Category Dual-Coding" : "Same-Color Emphasis"}`;
+        setObsTip(flipBtn, `Re-run Layered style using ${altLayer === "cross-code" ? "Cross-Category Dual-Coding" : "Same-Color Emphasis"}`);
         flipBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -5679,7 +5692,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     dismiss.type = "button";
     dismiss.className = "tnt-ai-dismiss";
     dismiss.textContent = "×";
-    dismiss.title = "Dismiss";
+    setObsTip(dismiss, "Dismiss");
     dismiss.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -5711,7 +5724,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     pronBtn.className = "tnt-action tnt-read-pron";
     const preview = text.length > 22 ? text.slice(0, 22) + "…" : text;
     pronBtn.textContent = `🔊 ${preview}`;
-    pronBtn.title = `Pronounce "${text}" (Studio Audio)`;
+    setObsTip(pronBtn, `Pronounce "${text}" (Studio Audio)`);
     pronBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();

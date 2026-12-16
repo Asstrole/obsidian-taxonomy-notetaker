@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1 — 2026-12-15
+
+- **100% Native Obsidian Dark Multi-Line Tooltips Everywhere:**
+  - Replaced all remaining browser-native `title` tooltips inside **Taxonomy Digest Modal**, **Settings**, **Zing Live Style Sample Card**, **Zing Result Toast**, and the **Reading View Pronounce Pill** with Obsidian's native `aria-label` + `data-tooltip-position="top"` dark multi-line tooltip pills.
+
 ## 1.8.0 — 2026-12-15
 
 - **Curated & Per-Note `🔤 Note Font` Switcher (Obsidian ⇄ Zotero Parity):**
