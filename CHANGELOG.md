@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0 · 2026-12-18
+
+- **Full Detached Pop-Out Window Support (Floating Palette, AI Zing Bar, Popovers & Dynamic Styles):**
+  - Bound floating selection detection, `Aa` Format Menu, Font Flyout, Insert Taxonomy Card popover, AI Semantic Highlighting (`✨ Zing`) strip, Live Style Sample preview card, Reading View pronunciation pill, Human-in-the-Loop AI span hover controls, and Sticky Format Painter badge to each leaf's own `ownerDocument` & `ownerDocument.defaultView` instead of only the main Obsidian window.
+  - Dynamically injects `#tnt-dynamic-styles` and curated Google Fonts into newly opened Obsidian pop-out windows (`workspace.on("window-open")`) and cleans up all listeners and style nodes cleanly on `window-close` and plugin unload.
+  - Fixes the floating bar and Zing strip going missing when dragging notes (or the 60-Second Playground) into a separate Obsidian pop-out window.
+
 ## 1.10.0 · 2026-12-16
 
 - **Unified Researcher Suite Health Strip & 1-Click Cross-Suite Palette Sync:**

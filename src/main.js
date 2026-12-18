@@ -3080,12 +3080,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._pronAudioCache = new Map();
     this._activePronAudio = null;
     this._sparkleTapTimes = [];
+    this._boundDocs = new Map();
     if (this.settings.atelierUnlocked) {
       globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
     }
 
     this.api = {
-      version: this.manifest?.version || "1.10.0",
+      version: this.manifest?.version || "1.11.0",
       getSlots: () => this.getVisibleSlots(),
       exportPaletteJSON: () => this.exportPaletteJSON(),
       importPaletteJSON: (p) => this.applyImportedPalette(p),
@@ -3107,8 +3108,20 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.hideFloatingBar();
     this.hideAiSpanHoverBar?.();
     this.disarmStickyFormatPainter?.();
-    document.getElementById(STYLE_ID)?.remove();
-    document.getElementById(GFONT_ID)?.remove();
+    if (this._boundDocs) {
+      for (const [doc, cleanups] of Array.from(this._boundDocs.entries())) {
+        for (const fn of cleanups) {
+          try { fn(); } catch (_) {}
+        }
+        try { doc.getElementById?.(STYLE_ID)?.remove(); } catch (_) {}
+        try { doc.getElementById?.(GFONT_ID)?.remove(); } catch (_) {}
+      }
+      this._boundDocs.clear();
+    }
+    for (const d of this.getAllWorkspaceDocuments()) {
+      try { d.getElementById?.(STYLE_ID)?.remove(); } catch (_) {}
+      try { d.getElementById?.(GFONT_ID)?.remove(); } catch (_) {}
+    }
     try {
       this.app.workspace.iterateAllLeaves?.((leaf) => {
         leaf?.containerEl?.removeAttribute?.("data-tnt-font");
@@ -3347,13 +3360,42 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.injectDynamicStyles();
   }
 
-  injectDynamicStyles() {
-    let el = document.getElementById(STYLE_ID);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = STYLE_ID;
-      document.head.appendChild(el);
+  getTargetDocWin(ref = null) {
+    let doc = null;
+    if (ref) {
+      if (ref.nodeType === 9) doc = ref;
+      else if (ref.ownerDocument) doc = ref.ownerDocument;
+      else if (ref.document && ref.document.nodeType === 9) doc = ref.document;
+      else if (ref.view?.containerEl?.ownerDocument) doc = ref.view.containerEl.ownerDocument;
+      else if (ref.containerEl?.ownerDocument) doc = ref.containerEl.ownerDocument;
+      else if (ref.dom?.ownerDocument) doc = ref.dom.ownerDocument;
     }
+    if (!doc) {
+      doc = (typeof activeDocument !== "undefined" && activeDocument) || (typeof document !== "undefined" ? document : null);
+    }
+    const win = doc?.defaultView || (typeof activeWindow !== "undefined" && activeWindow) || (typeof window !== "undefined" ? window : null);
+    return { doc, win };
+  }
+
+  getAllWorkspaceDocuments() {
+    const docs = new Set();
+    if (typeof document !== "undefined" && document) docs.add(document);
+    if (typeof activeDocument !== "undefined" && activeDocument) docs.add(activeDocument);
+    if (this._boundDocs) {
+      for (const d of this._boundDocs.keys()) {
+        if (d && d.head && !d.defaultView?.closed) docs.add(d);
+      }
+    }
+    try {
+      this.app.workspace.iterateAllLeaves?.((leaf) => {
+        const d = leaf?.containerEl?.ownerDocument || leaf?.view?.containerEl?.ownerDocument;
+        if (d && d.head && !d.defaultView?.closed) docs.add(d);
+      });
+    } catch (_) {}
+    return Array.from(docs);
+  }
+
+  injectDynamicStyles(targetDoc = null) {
     const rules = [];
     const uThick = String(this.settings.underlineThickness || "2px").replace(/[^0-9.a-z%]/gi, "") || "2px";
     rules.push(
@@ -3404,8 +3446,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       `.workspace-leaf[data-tnt-font="1"] .markdown-source-view.mod-cm6 .cm-scroller, .workspace-leaf[data-tnt-font="1"] .markdown-preview-view { font-family: var(--tnt-note-font); }`
     );
 
-    el.textContent = rules.join("\n");
-    this.syncGoogleFontLinks();
+    const cssText = rules.join("\n");
+    const docs = targetDoc ? [targetDoc] : this.getAllWorkspaceDocuments();
+    for (const doc of docs) {
+      if (!doc || !doc.head) continue;
+      let el = doc.getElementById(STYLE_ID);
+      if (!el) {
+        el = doc.createElement("style");
+        el.id = STYLE_ID;
+        doc.head.appendChild(el);
+      }
+      el.textContent = cssText;
+    }
+    this.syncGoogleFontLinks(targetDoc);
   }
 
   sanitizeFontStack(raw) {
@@ -3432,11 +3485,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.syncAllLeafNoteFonts();
   }
 
-  syncGoogleFontLinks() {
-    if (typeof document === "undefined" || !document.head) return;
-    const existing = document.getElementById(GFONT_ID);
+  syncGoogleFontLinks(targetDoc = null) {
+    const docs = targetDoc ? [targetDoc] : this.getAllWorkspaceDocuments();
+    if (!docs.length) return;
     if (this.settings.googleFontsFallback === false) {
-      if (existing) existing.remove();
+      for (const doc of docs) doc?.getElementById?.(GFONT_ID)?.remove();
       return;
     }
     const usedStacks = new Set();
@@ -3456,18 +3509,21 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
     }
     if (!specs.length) {
-      if (existing) existing.remove();
+      for (const doc of docs) doc?.getElementById?.(GFONT_ID)?.remove();
       return;
     }
     const href = `https://fonts.googleapis.com/css2?${specs.join("&")}&display=swap`;
-    let link = existing;
-    if (!link) {
-      link = document.createElement("link");
-      link.id = GFONT_ID;
-      link.rel = "stylesheet";
-      document.head.appendChild(link);
+    for (const doc of docs) {
+      if (!doc || !doc.head) continue;
+      let link = doc.getElementById(GFONT_ID);
+      if (!link) {
+        link = doc.createElement("link");
+        link.id = GFONT_ID;
+        link.rel = "stylesheet";
+        doc.head.appendChild(link);
+      }
+      if (link.href !== href) link.href = href;
     }
-    if (link.href !== href) link.href = href;
   }
 
   syncAllLeafNoteFonts() {
@@ -3617,32 +3673,33 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
   }
 
-  renderStickyPainterBadge() {
+  renderStickyPainterBadge(ref = null) {
     if (this._painterBadgeEl) {
       this._painterBadgeEl.remove();
       this._painterBadgeEl = null;
     }
-    if (!this._stickyPainter || typeof document === "undefined") return;
+    const { doc } = this.getTargetDocWin(ref || this.app.workspace.getMostRecentLeaf?.());
+    if (!this._stickyPainter || !doc || !doc.body) return;
     const act = this._stickyPainter;
     const hex = act.slot?.hex || act.hex || "#FFD400";
     const slotMatch = act.slot || matchColorToSlot(hex, "", this.settings.slots, this.settings.softSlot);
     const modeLbl = act.mode === "highlight" ? "Highlight" : act.mode === "underline" ? "Underline" : "Text";
-    const badge = document.createElement("div");
+    const badge = doc.createElement("div");
     badge.className = "tnt-painter-badge";
-    const dot = document.createElement("span");
+    const dot = doc.createElement("span");
     dot.className = "tnt-pill-dot";
     dot.style.backgroundColor = hex;
     badge.appendChild(dot);
-    const txt = document.createElement("span");
+    const txt = doc.createElement("span");
     txt.textContent = `🖌️ Painter: ${slotMatch?.name || hex} (${modeLbl}) · Esc / Alt+Shift+R to stop`;
     badge.appendChild(txt);
-    const stopBtn = document.createElement("button");
+    const stopBtn = doc.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "tnt-painter-stop";
     stopBtn.textContent = "×";
     stopBtn.addEventListener("click", () => this.disarmStickyFormatPainter());
     badge.appendChild(stopBtn);
-    document.body.appendChild(badge);
+    doc.body.appendChild(badge);
     this._painterBadgeEl = badge;
   }
 
@@ -5045,7 +5102,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   getSelectionRect(cmView) {
     try {
-      const sel = window.getSelection();
+      const { win } = this.getTargetDocWin(cmView?.dom);
+      const sel = win?.getSelection?.();
       if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
         const r = sel.getRangeAt(0).getBoundingClientRect();
         if (r && (r.width > 0 || r.height > 0)) return r;
@@ -5109,10 +5167,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   showFloatingBar(ed, cmView, noteLeaf, { forceRect = null } = {}) {
     this.hideFloatingBar();
+    const { doc, win } = this.getTargetDocWin(cmView?.dom || noteLeaf);
+    if (!doc || !doc.body || !win) return;
     const rect = forceRect || this.getSelectionRect(cmView);
     if (!rect) return;
 
-    const bar = document.createElement("div");
+    const bar = doc.createElement("div");
     bar.className = "tnt-floating-bar";
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", "Taxonomy Note-Taker palette");
@@ -5153,21 +5213,21 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
       closeFmt();
       let cardTheme = this.getActiveThemeForCard();
-      const pop = document.createElement("div");
+      const pop = doc.createElement("div");
       pop.className = "tnt-card-popover";
       pop.addEventListener("mousedown", (e) => {
         e.preventDefault();
         e.stopPropagation();
       });
 
-      const head = document.createElement("div");
+      const head = doc.createElement("div");
       head.className = "tnt-card-pop-head";
-      const hTitle = document.createElement("span");
+      const hTitle = doc.createElement("span");
       hTitle.className = "tnt-card-pop-title";
       hTitle.textContent = "📊 Insert Taxonomy Card";
       head.appendChild(hTitle);
 
-      const themeBtn = document.createElement("button");
+      const themeBtn = doc.createElement("button");
       themeBtn.type = "button";
       themeBtn.className = "tnt-card-theme-pill";
       const syncThemeLabel = () => {
@@ -5214,25 +5274,25 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
       for (const act of cardActions) {
         if (act.sep) {
-          const sp = document.createElement("div");
+          const sp = doc.createElement("div");
           sp.className = "tnt-fmt-sep";
           pop.appendChild(sp);
           continue;
         }
-        const btn = document.createElement("button");
+        const btn = doc.createElement("button");
         btn.type = "button";
         btn.className = "tnt-card-item";
-        const ic = document.createElement("span");
+        const ic = doc.createElement("span");
         ic.className = "tnt-card-ic";
         ic.textContent = act.icon;
         btn.appendChild(ic);
-        const col = document.createElement("span");
+        const col = doc.createElement("span");
         col.className = "tnt-card-copy";
-        const t1 = document.createElement("span");
+        const t1 = doc.createElement("span");
         t1.className = "tnt-card-name";
         t1.textContent = act.title;
         col.appendChild(t1);
-        const t2 = document.createElement("span");
+        const t2 = doc.createElement("span");
         t2.className = "tnt-card-sub";
         t2.textContent = act.sub;
         col.appendChild(t2);
@@ -5247,14 +5307,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         pop.appendChild(btn);
       }
 
-      document.body.appendChild(pop);
+      doc.body.appendChild(pop);
       anchorBtn.classList.add("is-active");
       const br = anchorBtn.getBoundingClientRect();
       const pw = pop.offsetWidth || 256;
       const ph = pop.offsetHeight || 226;
-      const left = Math.max(8, Math.min(window.innerWidth - pw - 8, br.left + br.width / 2 - pw / 2));
+      const left = Math.max(8, Math.min(win.innerWidth - pw - 8, br.left + br.width / 2 - pw / 2));
       let top = br.bottom + 6;
-      if (top + ph > window.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
+      if (top + ph > win.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
       this._cardPopEl = pop;
@@ -5266,7 +5326,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         return;
       }
       closeCardPop();
-      const pop = document.createElement("div");
+      const pop = doc.createElement("div");
       pop.className = "tnt-fmt-popover";
       pop.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -5274,10 +5334,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
 
       const addRow = (items) => {
-        const row = document.createElement("div");
+        const row = doc.createElement("div");
         row.className = "tnt-fmt-row";
         for (const it of items) {
-          const b = document.createElement("button");
+          const b = doc.createElement("button");
           b.type = "button";
           b.className = "tnt-fmt-btn";
           b.textContent = it.text;
@@ -5306,7 +5366,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         { text: "</>", title: "Inline Code", style: "font-family:monospace;font-size:11px", run: () => this.toggleWrap(ed, "`") },
       ]);
 
-      const sep = document.createElement("div");
+      const sep = doc.createElement("div");
       sep.className = "tnt-fmt-sep";
       pop.appendChild(sep);
 
@@ -5321,7 +5381,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         { label: "│ Block Quote", run: () => this.setLinePrefix(ed, "> ") },
       ];
       for (const blk of blocks) {
-        const btn = document.createElement("button");
+        const btn = doc.createElement("button");
         btn.type = "button";
         btn.className = "tnt-fmt-item";
         btn.textContent = blk.label;
@@ -5335,16 +5395,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         pop.appendChild(btn);
       }
 
-      const sepFont = document.createElement("div");
+      const sepFont = doc.createElement("div");
       sepFont.className = "tnt-fmt-sep";
       pop.appendChild(sepFont);
 
-      const fontTrigger = document.createElement("button");
+      const fontTrigger = doc.createElement("button");
       fontTrigger.type = "button";
       fontTrigger.className = "tnt-fmt-item tnt-font-trigger";
-      const fLeft = document.createElement("span");
+      const fLeft = doc.createElement("span");
       fLeft.textContent = "🔤 Note Font";
-      const fRight = document.createElement("span");
+      const fRight = doc.createElement("span");
       fRight.className = "tnt-fmt-arrow";
       fRight.textContent = "▸";
       fontTrigger.append(fLeft, fRight);
@@ -5354,7 +5414,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           closeFontFlyout();
           return;
         }
-        const fly = document.createElement("div");
+        const fly = doc.createElement("div");
         fly.className = "tnt-font-flyout";
         fly.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -5366,15 +5426,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
         const renderFly = () => {
           fly.textContent = "";
-          const head = document.createElement("div");
+          const head = doc.createElement("div");
           head.className = "tnt-font-fly-head";
-          const seg = document.createElement("span");
+          const seg = doc.createElement("span");
           seg.className = "tnt-font-seg";
           for (const [id, lbl] of [
             ["note", "This Note"],
             ["all", "All Notes"],
           ]) {
-            const sb = document.createElement("button");
+            const sb = doc.createElement("button");
             sb.type = "button";
             sb.className = "tnt-font-seg-btn" + (scope === id ? " is-active" : "");
             sb.textContent = lbl;
@@ -5392,7 +5452,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
           const eff = scope === "note" ? this.getNoteFontForFile(filePath).family : this.sanitizeFontStack(this.settings.noteFontFamily);
           for (const cf of CURATED_FONTS) {
-            const opt = document.createElement("button");
+            const opt = doc.createElement("button");
             opt.type = "button";
             opt.className = "tnt-font-opt" + (eff === cf.value ? " is-active" : "");
             if (cf.value) opt.style.fontFamily = cf.value;
@@ -5419,16 +5479,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           }
         };
         renderFly();
-        document.body.appendChild(fly);
+        doc.body.appendChild(fly);
         fontTrigger.classList.add("is-active");
         const fr = fontTrigger.getBoundingClientRect();
         const pr = pop.getBoundingClientRect();
         const fw = fly.offsetWidth || 206;
         const fh = fly.offsetHeight || 290;
         let fLeftPos = pr.right + 6;
-        if (fLeftPos + fw > window.innerWidth - 8) fLeftPos = Math.max(8, pr.left - fw - 6);
+        if (fLeftPos + fw > win.innerWidth - 8) fLeftPos = Math.max(8, pr.left - fw - 6);
         let fTopPos = fr.top - 12;
-        if (fTopPos + fh > window.innerHeight - 8) fTopPos = Math.max(8, window.innerHeight - fh - 8);
+        if (fTopPos + fh > win.innerHeight - 8) fTopPos = Math.max(8, win.innerHeight - fh - 8);
         fly.style.left = `${Math.round(fLeftPos)}px`;
         fly.style.top = `${Math.round(fTopPos)}px`;
         this._fontFlyoutEl = fly;
@@ -5440,11 +5500,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
       pop.appendChild(fontTrigger);
 
-      const sep2 = document.createElement("div");
+      const sep2 = doc.createElement("div");
       sep2.className = "tnt-fmt-sep";
       pop.appendChild(sep2);
 
-      const clrFmt = document.createElement("button");
+      const clrFmt = doc.createElement("button");
       clrFmt.type = "button";
       clrFmt.className = "tnt-fmt-item";
       clrFmt.textContent = "Clear Formatting";
@@ -5456,14 +5516,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
       pop.appendChild(clrFmt);
 
-      document.body.appendChild(pop);
+      doc.body.appendChild(pop);
       anchorBtn.classList.add("is-active");
       const br = anchorBtn.getBoundingClientRect();
       const pw = pop.offsetWidth || 186;
       const ph = pop.offsetHeight || 280;
-      const left = Math.max(8, Math.min(window.innerWidth - pw - 8, br.left));
+      const left = Math.max(8, Math.min(win.innerWidth - pw - 8, br.left));
       let top = br.bottom + 6;
-      if (top + ph > window.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
+      if (top + ph > win.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
       this._fmtEl = pop;
@@ -5483,13 +5543,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (er && er.width > 100 && er.height > 100) {
           return {
             left: Math.max(8, er.left + 8),
-            right: Math.min(window.innerWidth - 8, er.right - 8),
+            right: Math.min(win.innerWidth - 8, er.right - 8),
             minTop: Math.max(8, er.top + 6),
-            maxBottom: Math.min(window.innerHeight - 10, er.bottom - 10),
+            maxBottom: Math.min(win.innerHeight - 10, er.bottom - 10),
           };
         }
       }
-      return { left: 8, right: window.innerWidth - 8, minTop: 48, maxBottom: window.innerHeight - 10 };
+      return { left: 8, right: win.innerWidth - 8, minTop: 48, maxBottom: win.innerHeight - 10 };
     };
 
     const vp = getEditorViewport();
@@ -5535,7 +5595,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
       // Segmented mode switcher (hidden automatically when only 1 or 0 modes are enabled)
       if (layout.showModeSwitcher) {
-        const modes = document.createElement("span");
+        const modes = doc.createElement("span");
         modes.className = "tnt-modes";
         const allModeSpecs = [
           { id: "text", label: "A", title: "Mode: Text Color" },
@@ -5544,7 +5604,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         ];
         for (const ms of allModeSpecs) {
           if (!layout.enabledModes.includes(ms.id)) continue;
-          const mb = document.createElement("button");
+          const mb = doc.createElement("button");
           mb.type = "button";
           mb.className = "tnt-mode-btn" + (mode === ms.id ? " is-active" : "");
           mb.textContent = ms.label;
@@ -5566,7 +5626,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       // Visible semantic color swatches (truncated to user-checked colors only!)
       for (const slot of layout.visibleSlots) {
         const hex = validHex(slot.hex, "#FFD400");
-        const dot = document.createElement("button");
+        const dot = doc.createElement("button");
         dot.type = "button";
         dot.className =
           "tnt-dot" + (mode === "highlight" ? " is-bgmode" : mode === "underline" ? " is-umode" : "");
@@ -5609,13 +5669,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       // Soft gray dot in Text mode (only if enabled; separator only if numeric swatches preceded it)
       if (layout.showSoftSwatch) {
         if (layout.showSoftSep) {
-          const sepSoft = document.createElement("span");
+          const sepSoft = doc.createElement("span");
           sepSoft.className = "tnt-sep";
           bar.appendChild(sepSoft);
         }
         const soft = this.settings.softSlot;
         const softHex = validHex(soft.hex, "#B0B4BC");
-        const softDot = document.createElement("button");
+        const softDot = doc.createElement("button");
         softDot.type = "button";
         softDot.className = "tnt-dot";
         softDot.style.backgroundColor = softHex;
@@ -5631,13 +5691,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
       // Optional tools separator (ONLY when at least 1 tool is enabled AND preceded by modes/swatches!)
       if (layout.showToolsSep) {
-        const sep = document.createElement("span");
+        const sep = doc.createElement("span");
         sep.className = "tnt-sep";
         bar.appendChild(sep);
       }
 
       if (layout.tools.includes("format")) {
-        const aaBtn = document.createElement("button");
+        const aaBtn = doc.createElement("button");
         aaBtn.type = "button";
         aaBtn.className = "tnt-action tnt-aa-btn";
         aaBtn.textContent = "Aa";
@@ -5651,7 +5711,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (layout.tools.includes("headword")) {
-        const hwBtn = document.createElement("button");
+        const hwBtn = doc.createElement("button");
         hwBtn.type = "button";
         hwBtn.className = "tnt-action";
         hwBtn.textContent = "🔤";
@@ -5666,7 +5726,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (layout.tools.includes("clear")) {
-        const clrBtn = document.createElement("button");
+        const clrBtn = doc.createElement("button");
         clrBtn.type = "button";
         clrBtn.className = "tnt-action";
         clrBtn.textContent = "🧹";
@@ -5681,7 +5741,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (layout.tools.includes("card")) {
-        const cardBtn = document.createElement("button");
+        const cardBtn = doc.createElement("button");
         cardBtn.type = "button";
         cardBtn.className = "tnt-action tnt-card-btn";
         cardBtn.textContent = "📊";
@@ -5695,7 +5755,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (layout.tools.includes("pronounce")) {
-        const pronBtn = document.createElement("button");
+        const pronBtn = doc.createElement("button");
         pronBtn.type = "button";
         pronBtn.className = "tnt-action";
         pronBtn.textContent = "🔊";
@@ -5712,7 +5772,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     };
 
     if (!renderContents()) return;
-    document.body.appendChild(bar);
+    doc.body.appendChild(bar);
     reposition();
     this._barEl = bar;
 
@@ -5723,12 +5783,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   positionAiBar(bar, rect, vp = null) {
+    const { win } = this.getTargetDocWin(bar);
     const bw = bar.offsetWidth || 320;
     const bh = bar.offsetHeight || 34;
     const minTop = vp?.minTop ?? 48;
-    const maxBottom = vp?.maxBottom ?? window.innerHeight - 10;
+    const maxBottom = vp?.maxBottom ?? (win?.innerHeight || window.innerHeight) - 10;
     const vpLeft = vp?.left ?? 8;
-    const vpRight = vp?.right ?? window.innerWidth - 8;
+    const vpRight = vp?.right ?? (win?.innerWidth || window.innerWidth) - 8;
     const isTallOrAll =
       rect &&
       rect.top < minTop + 34 &&
@@ -5746,7 +5807,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     if (top < minTop) top = minTop + 4;
 
     // Hard zero-overlap guard against the manual floating palette bar
-    if (this._barEl && this._barEl.isConnected) {
+    if (this._barEl && this._barEl.isConnected && this._barEl.ownerDocument === bar.ownerDocument) {
       const mr = this._barEl.getBoundingClientRect();
       if (top < mr.bottom + 6 && top + bh > mr.top - 6) {
         if (mr.bottom + 8 + bh <= maxBottom) top = mr.bottom + 8;
@@ -5759,13 +5820,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   positionAiPreviewCard(card, bar) {
     if (!card || !bar) return;
+    const { win } = this.getTargetDocWin(bar);
+    const vw = win?.innerWidth || window.innerWidth;
+    const vh = win?.innerHeight || window.innerHeight;
     const br = bar.getBoundingClientRect();
     const cw = card.offsetWidth || 372;
     const ch = card.offsetHeight || 96;
     const cx = br.left + br.width / 2 - cw / 2;
-    const left = Math.max(8, Math.min(window.innerWidth - cw - 8, cx));
+    const left = Math.max(8, Math.min(vw - cw - 8, cx));
     let top = br.bottom + 7;
-    if (top + ch > window.innerHeight - 8) {
+    if (top + ch > vh - 8) {
       top = Math.max(8, br.top - ch - 7);
     }
     card.style.left = `${Math.round(left)}px`;
@@ -5774,6 +5838,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   showAiStylePreviewCard(bar, { autoFadeMs = 7000 } = {}) {
     if (!bar) return;
+    const { doc } = this.getTargetDocWin(bar);
+    if (!doc || !doc.body) return;
     this.hideAiPreview();
 
     const style = this.settings.aiDefaultStyle || "layered";
@@ -5790,7 +5856,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       return `rgba(${parseInt(c.slice(0, 2), 16)}, ${parseInt(c.slice(2, 4), 16)}, ${parseInt(c.slice(4, 6), 16)}, ${a})`;
     };
 
-    const card = document.createElement("div");
+    const card = doc.createElement("div");
     card.className = "tnt-ai-preview-card";
     card.setAttribute("role", "status");
     card.addEventListener("mousedown", (e) => {
@@ -5798,9 +5864,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       e.stopPropagation();
     });
 
-    const head = document.createElement("div");
+    const head = doc.createElement("div");
     head.className = "tnt-ai-preview-head";
-    const kicker = document.createElement("span");
+    const kicker = doc.createElement("span");
     kicker.className = "tnt-ai-preview-kicker";
     const modeDesc =
       style === "layered"
@@ -5811,7 +5877,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     kicker.textContent = `Style Sample — ${modeDesc}`;
     head.appendChild(kicker);
 
-    const closeBtn = document.createElement("button");
+    const closeBtn = doc.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "tnt-ai-dismiss";
     closeBtn.textContent = "×";
@@ -5824,10 +5890,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     head.appendChild(closeBtn);
     card.appendChild(head);
 
-    const body = document.createElement("div");
+    const body = doc.createElement("div");
     body.className = "tnt-ai-preview-body";
     const makeSpan = (parent, text, slot, role) => {
-      const sp = document.createElement("span");
+      const sp = doc.createElement("span");
       sp.className = "tnt-ai-prev-span";
       sp.textContent = text;
       const hx = validHex(slot?.hex, "#FFD400");
@@ -5846,17 +5912,17 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       return sp;
     };
 
-    body.appendChild(document.createTextNode("In this study, "));
+    body.appendChild(doc.createTextNode("In this study, "));
     if (style === "layered") {
       const outer = makeSpan(body, "", slotA, "layered-base");
-      outer.appendChild(document.createTextNode("provenance cues "));
+      outer.appendChild(doc.createTextNode("provenance cues "));
       makeSpan(
         outer,
         layeredMode === "cross-code" ? "shape empirical trust" : "shape authenticity judgments",
         layeredMode === "cross-code" ? slotB : slotA,
         "ul"
       );
-      outer.appendChild(document.createTextNode(" across observers"));
+      outer.appendChild(doc.createTextNode(" across observers"));
     } else {
       makeSpan(
         body,
@@ -5867,36 +5933,36 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     if (density === "sparse") {
-      body.appendChild(document.createTextNode(", while qualitative field studies remain under-explored."));
+      body.appendChild(doc.createTextNode(", while qualitative field studies remain under-explored."));
     } else if (density === "balanced") {
-      body.appendChild(document.createTextNode(", while "));
+      body.appendChild(doc.createTextNode(", while "));
       makeSpan(
         body,
         "qualitative field studies remain scarce",
         slotC,
         style === "highlight" || style === "layered" ? "hl" : style === "text" ? "text" : "ul"
       );
-      body.appendChild(document.createTextNode(" across domains."));
+      body.appendChild(doc.createTextNode(" across domains."));
     } else {
-      body.appendChild(document.createTextNode(" ("));
+      body.appendChild(doc.createTextNode(" ("));
       makeSpan(
         body,
         "N = 240, p < .01",
         slotB,
         style === "text" ? "text" : style === "underline" ? "ul" : "hl"
       );
-      body.appendChild(document.createTextNode("), yet "));
+      body.appendChild(doc.createTextNode("), yet "));
       makeSpan(
         body,
         "longitudinal replication remains absent",
         slotC,
         style === "highlight" || style === "layered" ? "hl" : style === "text" ? "text" : "ul"
       );
-      body.appendChild(document.createTextNode("."));
+      body.appendChild(doc.createTextNode("."));
     }
     card.appendChild(body);
 
-    const foot = document.createElement("div");
+    const foot = doc.createElement("div");
     foot.className = "tnt-ai-preview-foot";
     const shownKeys =
       density === "sparse" && !(style === "layered" && layeredMode === "cross-code")
@@ -5912,13 +5978,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     for (const s of shownKeys) {
       if (!s || seenSlots.has(s.num)) continue;
       seenSlots.add(s.num);
-      const item = document.createElement("span");
+      const item = doc.createElement("span");
       item.className = "tnt-ai-prev-key";
-      const dot = document.createElement("span");
+      const dot = doc.createElement("span");
       dot.className = "tnt-ai-prev-dot";
       dot.style.backgroundColor = validHex(s.hex, "#FFD400");
       item.appendChild(dot);
-      item.appendChild(document.createTextNode(s.name || `Slot ${s.num}`));
+      item.appendChild(doc.createTextNode(s.name || `Slot ${s.num}`));
       foot.appendChild(item);
     }
     card.appendChild(foot);
@@ -5950,7 +6016,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     card.addEventListener("mouseenter", pauseFade);
     card.addEventListener("mouseleave", () => scheduleFade(3500));
 
-    document.body.appendChild(card);
+    doc.body.appendChild(card);
     this._aiPreviewEl = card;
     this.positionAiPreviewCard(card, bar);
     bar.querySelector(".tnt-ai-eye")?.classList?.add("is-open");
@@ -5961,6 +6027,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.hideAiBar({ force: true });
     const bridge = this.getTriageBridge();
     if (!bridge) return;
+    const { doc } = this.getTargetDocWin(cmView?.dom || noteLeaf);
+    if (!doc || !doc.body) return;
     this._lastAiViewport = viewport || null;
 
     const setZingTip = (el, text) => {
@@ -5969,7 +6037,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       el.setAttribute("data-tooltip-position", "top");
     };
 
-    const bar = document.createElement("div");
+    const bar = doc.createElement("div");
     bar.className = "tnt-ai-bar";
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", "AI Semantic Highlighting (Zing)");
@@ -6019,10 +6087,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       while (bar.firstChild) bar.removeChild(bar.firstChild);
 
       if (!isExpanded) {
-        const pill = document.createElement("button");
+        const pill = doc.createElement("button");
         pill.type = "button";
         pill.className = "tnt-ai-zing-btn tnt-ai-compact-pill";
-        const spGlyph = document.createElement("span");
+        const spGlyph = doc.createElement("span");
         spGlyph.className = "tnt-sparkle-glyph";
         spGlyph.textContent = "✨";
         spGlyph.addEventListener("click", (ev) => {
@@ -6032,7 +6100,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           }
         });
         pill.appendChild(spGlyph);
-        pill.appendChild(document.createTextNode(" AI Zing ▾"));
+        pill.appendChild(doc.createTextNode(" AI Zing ▾"));
         setZingTip(pill, "Open AI Semantic Highlighting controls (or rapid-click ✨ 5× for Atelier themes)");
         const openFull = (e) => {
           if (e) {
@@ -6061,10 +6129,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const status = bridge.getMarkdownCodingStatus?.();
       const modelHint = status ? ` (${status.model})` : "";
 
-      const zingBtn = document.createElement("button");
+      const zingBtn = doc.createElement("button");
       zingBtn.type = "button";
       zingBtn.className = "tnt-ai-zing-btn";
-      const zingSparkle = document.createElement("span");
+      const zingSparkle = doc.createElement("span");
       zingSparkle.className = "tnt-sparkle-glyph";
       zingSparkle.textContent = "✨";
       zingSparkle.addEventListener("click", (ev) => {
@@ -6082,7 +6150,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         }
       });
       zingBtn.appendChild(zingSparkle);
-      zingBtn.appendChild(document.createTextNode(" Zing"));
+      zingBtn.appendChild(doc.createTextNode(" Zing"));
       setZingTip(zingBtn, `AI semantic-highlight this selection verbatim with ${curStyle.label} · ${curDensity.label}${modelHint}`);
       zingBtn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -6091,7 +6159,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
       bar.appendChild(zingBtn);
 
-      const styleBtn = document.createElement("button");
+      const styleBtn = doc.createElement("button");
       styleBtn.type = "button";
       styleBtn.className = "tnt-ai-chip";
       styleBtn.textContent = curStyle.label;
@@ -6109,7 +6177,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       bar.appendChild(styleBtn);
 
       if (curStyle.id === "layered") {
-        const layerBtn = document.createElement("button");
+        const layerBtn = doc.createElement("button");
         layerBtn.type = "button";
         layerBtn.className = "tnt-ai-chip" + (isCross ? " is-cross" : "");
         layerBtn.textContent = isCross ? "⇄ Cross-Code" : "== Same-Color";
@@ -6131,7 +6199,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         bar.appendChild(layerBtn);
       }
 
-      const denBtn = document.createElement("button");
+      const denBtn = doc.createElement("button");
       denBtn.type = "button";
       denBtn.className = "tnt-ai-chip";
       denBtn.textContent = curDensity.label;
@@ -6148,7 +6216,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
       bar.appendChild(denBtn);
 
-      const eyeBtn = document.createElement("button");
+      const eyeBtn = doc.createElement("button");
       eyeBtn.type = "button";
       eyeBtn.className = "tnt-ai-chip tnt-ai-eye" + (this._aiPreviewEl ? " is-open" : "");
       eyeBtn.textContent = "👁";
@@ -6162,7 +6230,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       bar.appendChild(eyeBtn);
 
       if (this.hasManualStyleMarkup(rawSel)) {
-        const layManBtn = document.createElement("button");
+        const layManBtn = doc.createElement("button");
         layManBtn.type = "button";
         const isPerm = !!this.settings.aiPermitLayering;
         layManBtn.className = "tnt-ai-chip" + (isPerm ? " is-cross" : "");
@@ -6185,7 +6253,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (this.hasAiMarkup(rawSel)) {
-        const clrAi = document.createElement("button");
+        const clrAi = doc.createElement("button");
         clrAi.type = "button";
         clrAi.className = "tnt-ai-chip tnt-ai-clear";
         clrAi.textContent = "🧹 AI";
@@ -6201,7 +6269,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     };
 
     renderAiContents();
-    document.body.appendChild(bar);
+    doc.body.appendChild(bar);
     this.positionAiBar(bar, rect, viewport);
     this._aiBarEl = bar;
     if (isExpanded && this.settings.aiShowStylePreview !== false) {
@@ -6254,7 +6322,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     let cancelled = false;
     this._aiBusy = true;
 
-    const bar = document.createElement("div");
+    const { doc } = this.getTargetDocWin(noteLeaf);
+    if (!doc || !doc.body) {
+      this._aiBusy = false;
+      return;
+    }
+
+    const bar = doc.createElement("div");
     bar.className = "tnt-ai-bar is-running";
     bar.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -6262,12 +6336,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
     const wordCount = originalText.trim().split(/\s+/).length;
     const statusInfo = bridge.getMarkdownCodingStatus?.();
-    const spinSpan = document.createElement("span");
+    const spinSpan = doc.createElement("span");
     spinSpan.className = "tnt-ai-status-text";
     spinSpan.textContent = `✨ Coding ${wordCount} words${statusInfo?.model ? ` (${statusInfo.model})` : ""}…`;
     bar.appendChild(spinSpan);
 
-    const cancelBtn = document.createElement("button");
+    const cancelBtn = doc.createElement("button");
     cancelBtn.type = "button";
     cancelBtn.className = "tnt-ai-chip tnt-ai-clear";
     cancelBtn.textContent = "Cancel";
@@ -6281,8 +6355,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
     bar.appendChild(cancelBtn);
 
-    document.body.appendChild(bar);
-    this.positionAiBar(bar, rect);
+    doc.body.appendChild(bar);
+    this.positionAiBar(bar, rect, this._lastAiViewport);
     this._aiBarEl = bar;
 
     try {
@@ -6340,7 +6414,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   showAiResultToast(ed, noteLeaf, rect, info) {
     this.hideAiBar({ force: true });
-    const bar = document.createElement("div");
+    const { doc } = this.getTargetDocWin(noteLeaf);
+    if (!doc || !doc.body) return;
+    const bar = doc.createElement("div");
     bar.className = "tnt-ai-bar is-done";
     bar.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -6348,13 +6424,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
 
     const sec = ((info.elapsedMs || 0) / 1000).toFixed(1);
-    const lbl = document.createElement("span");
+    const lbl = doc.createElement("span");
     lbl.className = "tnt-ai-status-text";
     lbl.textContent = `✅ ${info.appliedCount} span${info.appliedCount === 1 ? "" : "s"} (${sec}s)`;
     bar.appendChild(lbl);
 
     if (info.fromPos && info.insertedEndPos && typeof ed.replaceRange === "function") {
-      const undoBtn = document.createElement("button");
+      const undoBtn = doc.createElement("button");
       undoBtn.type = "button";
       undoBtn.className = "tnt-ai-chip";
       undoBtn.textContent = "↩ Undo";
@@ -6368,7 +6444,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       bar.appendChild(undoBtn);
 
       if (info.density !== "sparse") {
-        const sparseBtn = document.createElement("button");
+        const sparseBtn = doc.createElement("button");
         sparseBtn.type = "button";
         sparseBtn.className = "tnt-ai-chip";
         sparseBtn.textContent = "Try Sparse";
@@ -6392,7 +6468,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
       if (info.style === "layered") {
         const altLayer = info.layeredMode === "cross-code" ? "same-color" : "cross-code";
-        const flipBtn = document.createElement("button");
+        const flipBtn = doc.createElement("button");
         flipBtn.type = "button";
         flipBtn.className = "tnt-ai-chip";
         flipBtn.textContent = altLayer === "cross-code" ? "⇄ Cross-Code" : "== Same-Color";
@@ -6415,7 +6491,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
     }
 
-    const dismiss = document.createElement("button");
+    const dismiss = doc.createElement("button");
     dismiss.type = "button";
     dismiss.className = "tnt-ai-dismiss";
     dismiss.textContent = "×";
@@ -6427,18 +6503,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
     bar.appendChild(dismiss);
 
-    document.body.appendChild(bar);
-    this.positionAiBar(bar, rect);
+    doc.body.appendChild(bar);
+    this.positionAiBar(bar, rect, this._lastAiViewport);
     this._aiBarEl = bar;
     this._aiToastTimer = window.setTimeout(() => {
       this.hideAiBar({ force: true });
     }, 9000);
   }
 
-  showReadingPronouncePill(text, rect) {
+  showReadingPronouncePill(text, rect, ref = null) {
     this.hideFloatingBar();
-    if (!rect || !text) return;
-    const bar = document.createElement("div");
+    const { doc, win } = this.getTargetDocWin(ref);
+    if (!rect || !text || !doc || !doc.body || !win) return;
+    const bar = doc.createElement("div");
     bar.className = "tnt-floating-bar";
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", "Pronounce selection");
@@ -6446,7 +6523,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       e.preventDefault();
       e.stopPropagation();
     });
-    const pronBtn = document.createElement("button");
+    const pronBtn = doc.createElement("button");
     pronBtn.type = "button";
     pronBtn.className = "tnt-action tnt-read-pron";
     const preview = text.length > 22 ? text.slice(0, 22) + "…" : text;
@@ -6458,12 +6535,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this.playWordPronunciation(text, pronBtn);
     });
     bar.appendChild(pronBtn);
-    document.body.appendChild(bar);
+    doc.body.appendChild(bar);
     const bw = bar.offsetWidth || 120;
     const bh = bar.offsetHeight || 30;
-    const left = Math.max(8, Math.min(window.innerWidth - bw - 8, rect.left + rect.width / 2 - bw / 2));
+    const left = Math.max(8, Math.min(win.innerWidth - bw - 8, rect.left + rect.width / 2 - bw / 2));
     let top = rect.top - bh - 8;
-    if (top < 8) top = Math.min(window.innerHeight - bh - 8, rect.bottom + 8);
+    if (top < 8) top = Math.min(win.innerHeight - bh - 8, rect.bottom + 8);
     bar.style.left = `${Math.round(left)}px`;
     bar.style.top = `${Math.round(top)}px`;
     this._barEl = bar;
@@ -6481,7 +6558,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   showAiSpanHoverBar(domEl) {
-    if (!domEl || typeof document === "undefined") return;
+    const { doc, win } = this.getTargetDocWin(domEl);
+    if (!domEl || !doc || !doc.body || !win) return;
     if (this._aiHoverHideTimer) {
       window.clearTimeout(this._aiHoverHideTimer);
       this._aiHoverHideTimer = null;
@@ -6493,7 +6571,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const rect = domEl.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return;
 
-    const pill = document.createElement("div");
+    const pill = doc.createElement("div");
     pill.className = "tnt-ai-hover-bar";
     pill.addEventListener("mouseenter", () => {
       if (this._aiHoverHideTimer) {
@@ -6506,9 +6584,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
 
     const applyAction = async (mode, targetSlot = null) => {
-      const leaf = this.app.workspace.getMostRecentLeaf?.();
+      const leaf = this.findNoteLeafForElement(domEl) || this.app.workspace.getMostRecentLeaf?.();
       const file = leaf?.view?.file || this.app.workspace.getActiveFile?.();
-      const ed = this.getActiveEditorAnyView();
+      const ed = (leaf ? this.getEditorApiForLeaf(leaf) : null) || this.getActiveEditorAnyView();
       const transform = (docText) => {
         const span = findAiSpanByInnerText(docText, spanText);
         if (!span) return docText;
@@ -6534,7 +6612,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       else if (mode === "dismiss") new Notice("Dismissed AI Zing span.");
     };
 
-    const btnProm = document.createElement("button");
+    const btnProm = doc.createElement("button");
     btnProm.type = "button";
     btnProm.className = "tnt-ai-hover-btn is-promote";
     btnProm.textContent = "✓ Promote";
@@ -6542,11 +6620,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     btnProm.addEventListener("click", () => applyAction("promote"));
     pill.appendChild(btnProm);
 
-    const swatchTray = document.createElement("span");
+    const swatchTray = doc.createElement("span");
     swatchTray.className = "tnt-ai-reslot-tray";
     swatchTray.hidden = true;
     for (const s of this.getVisibleSlots()) {
-      const dot = document.createElement("button");
+      const dot = doc.createElement("button");
       dot.type = "button";
       dot.className = "tnt-ai-reslot-dot";
       dot.style.backgroundColor = s.hex;
@@ -6555,7 +6633,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       swatchTray.appendChild(dot);
     }
 
-    const btnReslot = document.createElement("button");
+    const btnReslot = doc.createElement("button");
     btnReslot.type = "button";
     btnReslot.className = "tnt-ai-hover-btn";
     btnReslot.textContent = "🎨 Re-Slot";
@@ -6566,7 +6644,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     pill.appendChild(btnReslot);
     pill.appendChild(swatchTray);
 
-    const btnDismiss = document.createElement("button");
+    const btnDismiss = doc.createElement("button");
     btnDismiss.type = "button";
     btnDismiss.className = "tnt-ai-hover-btn is-dismiss";
     btnDismiss.textContent = "× Dismiss";
@@ -6574,10 +6652,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     btnDismiss.addEventListener("click", () => applyAction("dismiss"));
     pill.appendChild(btnDismiss);
 
-    document.body.appendChild(pill);
+    doc.body.appendChild(pill);
     const pw = pill.offsetWidth || 210;
     const ph = pill.offsetHeight || 28;
-    const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
+    const left = Math.max(8, Math.min(win.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
     const top = rect.top - ph - 6 > 8 ? rect.top - ph - 6 : rect.bottom + 6;
     pill.style.left = `${Math.round(left)}px`;
     pill.style.top = `${Math.round(top)}px`;
@@ -6619,14 +6697,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (this._barTimer) window.clearTimeout(this._barTimer);
         this._barTimer = window.setTimeout(() => {
           this._barTimer = null;
-          const domSel = window.getSelection();
+          const { doc: pDoc, win: pWin } = this.getTargetDocWin(previewEl);
+          const domSel = pWin?.getSelection?.();
           const raw = domSel && !domSel.isCollapsed ? domSel.toString() : "";
           const clean = cleanPronounceText(raw);
           const minChars = Math.max(2, parseInt(this.settings.floatingBarMinChars, 10) || 2);
           if (clean.length >= minChars && clean.length <= 60 && domSel.rangeCount > 0) {
             const r = domSel.getRangeAt(0).getBoundingClientRect();
             if (r && (r.width > 0 || r.height > 0)) {
-              this.showReadingPronouncePill(clean, r);
+              this.showReadingPronouncePill(clean, r, pDoc);
               return;
             }
           }
@@ -6659,63 +6738,120 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }, 30);
     };
 
-    this.registerDomEvent(document, "mouseup", scheduleCheck);
-    this.registerDomEvent(document, "keyup", (evt) => {
-      if (evt.key === "Escape") {
-        this.hideFloatingBar();
-        this.hideAiSpanHoverBar();
-        if (this._stickyPainter) this.disarmStickyFormatPainter();
-        return;
+    const bindDocument = (doc) => {
+      if (!doc || !this._boundDocs || this._boundDocs.has(doc)) return;
+      const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
+      const cleanups = [];
+      const addListener = (target, type, fn, opts) => {
+        if (!target || typeof target.addEventListener !== "function") return;
+        target.addEventListener(type, fn, opts);
+        cleanups.push(() => {
+          try { target.removeEventListener(type, fn, opts); } catch (_) {}
+        });
+      };
+
+      addListener(doc, "mouseup", scheduleCheck);
+      addListener(doc, "keyup", (evt) => {
+        if (evt.key === "Escape") {
+          this.hideFloatingBar();
+          this.hideAiSpanHoverBar();
+          if (this._stickyPainter) this.disarmStickyFormatPainter();
+          return;
+        }
+        scheduleCheck(evt);
+      });
+      // Human-in-the-Loop Hover Controls on [data-tnt-ai="1"] Zing spans (Reading View & Live Preview)
+      addListener(doc, "mouseover", (evt) => {
+        const target = evt.target?.closest?.('[data-tnt-ai="1"]');
+        if (!target) return;
+        const inView = target.closest(".markdown-preview-view, .cm-content");
+        if (!inView) return;
+        this.showAiSpanHoverBar(target);
+      });
+      addListener(doc, "mouseout", (evt) => {
+        if (!this._aiHoverEl) return;
+        const related = evt.relatedTarget;
+        if (related && (this._aiHoverEl.contains(related) || related.closest?.('[data-tnt-ai="1"]'))) return;
+        if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
+        this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 260);
+      });
+      addListener(
+        doc,
+        "mousedown",
+        (evt) => {
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+            this.hideFloatingBar();
+          }
+        },
+        true
+      );
+      addListener(
+        doc,
+        "keydown",
+        (evt) => {
+          if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl)) this.hideFloatingBar({ forceAi: true });
+        },
+        true
+      );
+      addListener(
+        doc,
+        "scroll",
+        (evt) => {
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+            this.hideFloatingBar();
+          }
+        },
+        true
+      );
+      if (win) addListener(win, "blur", () => this.hideFloatingBar());
+      this._boundDocs.set(doc, cleanups);
+      if (doc !== document) {
+        this.injectDynamicStyles(doc);
       }
-      scheduleCheck(evt);
-    });
-    // Human-in-the-Loop Hover Controls on [data-tnt-ai="1"] Zing spans (Reading View & Live Preview)
-    this.registerDomEvent(document, "mouseover", (evt) => {
-      const target = evt.target?.closest?.('[data-tnt-ai="1"]');
-      if (!target) return;
-      const inView = target.closest(".markdown-preview-view, .cm-content");
-      if (!inView) return;
-      this.showAiSpanHoverBar(target);
-    });
-    this.registerDomEvent(document, "mouseout", (evt) => {
-      if (!this._aiHoverEl) return;
-      const related = evt.relatedTarget;
-      if (related && (this._aiHoverEl.contains(related) || related.closest?.('[data-tnt-ai="1"]'))) return;
-      if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
-      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 260);
-    });
-    this.registerDomEvent(
-      document,
-      "mousedown",
-      (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
-          this.hideFloatingBar();
-        }
-      },
-      true
-    );
-    this.registerDomEvent(
-      document,
-      "keydown",
-      (evt) => {
-        if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl)) this.hideFloatingBar({ forceAi: true });
-      },
-      true
-    );
-    this.registerDomEvent(
-      document,
-      "scroll",
-      (evt) => {
-        if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
-          this.hideFloatingBar();
-        }
-      },
-      true
-    );
-    this.registerDomEvent(window, "blur", () => this.hideFloatingBar());
+    };
+
+    const unbindDocument = (doc) => {
+      if (!doc || !this._boundDocs || !this._boundDocs.has(doc)) return;
+      const cleanups = this._boundDocs.get(doc) || [];
+      for (const fn of cleanups) {
+        try { fn(); } catch (_) {}
+      }
+      this._boundDocs.delete(doc);
+      try { doc.getElementById?.(STYLE_ID)?.remove(); } catch (_) {}
+      try { doc.getElementById?.(GFONT_ID)?.remove(); } catch (_) {}
+    };
+
+    // Bind main document + any already-popped-out Obsidian windows
+    for (const d of this.getAllWorkspaceDocuments()) {
+      bindDocument(d);
+    }
+
+    // Bind future pop-out windows dynamically and clean up cleanly on close
     this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => {
+      this.app.workspace.on("window-open", (_wsWin, win) => {
+        if (win?.document) {
+          bindDocument(win.document);
+          this.syncAllLeafNoteFonts();
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on("window-close", (_wsWin, win) => {
+        if (win?.document) {
+          if (this._barEl?.ownerDocument === win.document || this._aiBarEl?.ownerDocument === win.document) {
+            this.hideFloatingBar({ forceAi: true });
+          }
+          unbindDocument(win.document);
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
         this.hideFloatingBar();
+        const leafDoc = leaf?.containerEl?.ownerDocument || leaf?.view?.containerEl?.ownerDocument;
+        if (leafDoc && !this._boundDocs.has(leafDoc)) {
+          bindDocument(leafDoc);
+        }
         this.syncAllLeafNoteFonts();
       })
     );
