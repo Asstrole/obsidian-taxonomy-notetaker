@@ -23,6 +23,75 @@ const ZF_READER_VIEW = "zotflow-zotero-reader-view";
 const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
+function getTntUiTheme() {
+  return typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+    ? "light"
+    : "dark";
+}
+
+function appendSafeTntLogoSvg(host, svgMarkup) {
+  if (!host || !svgMarkup || typeof DOMParser !== "function") return;
+  try {
+    const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    const svgRoot = parsed && parsed.documentElement;
+    if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg") {
+      host.appendChild(host.ownerDocument.importNode(svgRoot, true));
+    }
+  } catch {
+    // Graceful fallback if SVG parsing fails.
+  }
+}
+
+/**
+ * Pure-vector 76x46 "logo" bento for Taxonomy Note-Taker: an emerald highlighter
+ * hub beaming into a 3x2 semantic swatch palette and highlighted note line.
+ */
+function renderNoteTakerLogoBentoSVG(theme = "dark") {
+  const isLight = theme === "light";
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const cell = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const muted = isLight ? "#64748b" : "#94a3b8";
+  const acc = isLight ? "#059669" : "#34d399";
+  const gradId = `tnt-logo-hub-${theme}`;
+  const hubTop = isLight ? "#10b981" : "#34d399";
+  const hubBottom = isLight ? "#065f46" : "#047857";
+  const swatches = [
+    { x: 44, y: 9.5, c: "#fbbf24" },
+    { x: 52.5, y: 9.5, c: "#34d399" },
+    { x: 61, y: 9.5, c: "#38bdf8" },
+    { x: 44, y: 17.5, c: "#fb7185" },
+    { x: 52.5, y: 17.5, c: "#a78bfa" },
+    { x: 61, y: 17.5, c: "#fb923c" },
+  ];
+
+  const parts = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Note-Taker logo">`,
+    `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+    `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+    `</linearGradient></defs>`,
+    `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+    `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+    `<path d="M22.5 12.5 L26.5 16.5 L16.2 26.8 L11.5 27.5 L12.2 22.8 Z" fill="#ffffff" opacity="0.95"/>`,
+    `<path d="M20.2 14.8 L24.2 18.8" stroke="${hubBottom}" stroke-width="1.4" stroke-linecap="round"/>`,
+    `<rect x="11" y="30.5" width="16" height="2.8" rx="1.4" fill="#ffffff" opacity="0.82"/>`,
+    `<path d="M33 17 C36.5 17 36.5 14.5 40 14.5 M33 29 C36.5 29 36.5 34.5 40 34.5" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>`,
+    `<circle cx="36.2" cy="23" r="1.4" fill="${acc}"/>`,
+    `<rect x="40" y="5" width="31" height="21" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.5"/>`,
+  ];
+  for (const s of swatches) {
+    parts.push(`<rect x="${s.x}" y="${s.y}" width="6" height="5.2" rx="1.6" fill="${s.c}"/>`);
+  }
+  parts.push(
+    `<rect x="40" y="29" width="31" height="12" rx="4" fill="${cell}" stroke="${stroke}"/>`,
+    `<rect x="43.5" y="32.4" width="18" height="3.2" rx="1.6" fill="${acc}" opacity="0.3"/>`,
+    `<rect x="43.5" y="36.4" width="18" height="1.8" rx="0.9" fill="${acc}"/>`,
+    `<rect x="63.5" y="32.8" width="4" height="4" rx="1.2" fill="${muted}" opacity="0.65"/>`,
+    `</svg>`
+  );
+  return parts.join("");
+}
+
 function setObsTip(el, text, pos = "top") {
   if (!el || typeof el.setAttribute !== "function") return;
   el.removeAttribute?.("title");
@@ -2418,7 +2487,10 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     containerEl.empty();
     containerEl.addClass("tnt-settings-root");
 
-    new Setting(containerEl).setName("Taxonomy Note-Taker").setHeading();
+    const settingsBrand = containerEl.createDiv({ cls: "tnt-settings-brand" });
+    const logoHost = settingsBrand.createDiv({ cls: "tnt-logo-graphic" });
+    appendSafeTntLogoSvg(logoHost, renderNoteTakerLogoBentoSVG(getTntUiTheme()));
+    settingsBrand.createEl("h2", { text: "Taxonomy Note-Taker" });
 
     // ── 0. Unified Researcher Suite Control Strip & 60-Second Playground ────
     const suite = this.plugin.getSuiteHealthStatus();

@@ -1099,3 +1099,28 @@ body .tnt-card-popover .tnt-fmt-sep {
   color: var(--interactive-accent, #2ea8e5);
   margin-bottom: 3px;
 }
+
+.tnt-settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tnt-settings-brand h2 {
+  margin: 0;
+}
+
+.tnt-logo-graphic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.tnt-logo-graphic svg {
+  width: 61px;
+  height: 37px;
+  display: block;
+}
