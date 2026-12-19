@@ -532,6 +532,32 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       const dismissed = h.dismissAiSpanInText(aiDoc, foundByOffset);
       assert.equal(dismissed, "Intro calibrated trust outro.", "Dismiss must unwrap span cleanly preserving exact text");
 
+      // 4b. v1.11.1 Layered nested <mark>...<u ...>...</u></mark> Re-Slot, Promote, Dismiss & Manual Highlight lookup
+      const layeredDoc =
+        'Before <mark class="hl-green" data-tnt-ai="1" title="[AI] Empirical Effects: key">Provenance produced a <u style="text-decoration-color: #5FB236" data-tnt-ai="1">robust main effect</u></mark> after.';
+      const outerFromInnerText = h.findAiSpanByInnerText(layeredDoc, "robust main effect");
+      assert.ok(outerFromInnerText && outerFromInnerText.tag === "mark", "Must resolve outermost <mark> even when hovering inner <u>");
+      const slot3 = plugin.settings.slots.find((s) => s.num === "3");
+      const layeredReslot = h.reslotAiSpanInText(layeredDoc, outerFromInnerText, slot3, { backgroundAlpha: "80" });
+      assert.ok(layeredReslot.includes(`class="${slot3.mark}"`), "Outer <mark> must switch to slot 3 mark class");
+      assert.ok(
+        layeredReslot.toLowerCase().includes(slot3.hex.toLowerCase()),
+        "Inner <u> underline must also switch to slot 3 hex (never left green)"
+      );
+      assert.ok(!layeredReslot.includes("#5FB236"), "Old green hex must be fully replaced across nested layers");
+
+      const layeredPromoted = h.promoteAiSpanInText(layeredDoc, outerFromInnerText);
+      assert.ok(!layeredPromoted.includes("data-tnt-ai"), "Promote must strip data-tnt-ai from both outer <mark> and inner <u>");
+      const manualFound = h.findHighlightSpanByInnerText(layeredPromoted, "Provenance produced a robust main effect");
+      assert.ok(manualFound && manualFound.isAi === false, "Promoted manual highlight must remain discoverable for hover Clear/Re-Slot");
+
+      const layeredDismissed = h.dismissAiSpanInText(layeredDoc, outerFromInnerText);
+      assert.equal(
+        layeredDismissed,
+        "Before Provenance produced a robust main effect after.",
+        "Dismiss must cleanly unwrap both outer <mark> and inner <u> back to plain text"
+      );
+
       // 5. Sticky Format Painter command registered
       assert.ok(
         plugin._commands.some((c) => c.id === "taxonomy-sticky-format-painter"),

@@ -4675,47 +4675,42 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
               .onClick(() => this.copyMarkdownForZotero(editor))
           );
           // Human-in-the-Loop AI Zing Span Controls (Promote / Re-Slot / Dismiss) when cursor touches a data-tnt-ai="1" span
+        // Human-in-the-Loop AI & Manual Highlight Span Controls (Promote / Re-Slot / Dismiss / Clear) — native Ctrl+Z undoable
         if (editor && typeof editor.getValue === "function" && typeof editor.posToOffset === "function") {
           try {
             const fullText = editor.getValue();
             const curOffset = editor.posToOffset(editor.getCursor());
-            const aiSpan = findAiSpanAtOffset(fullText, curOffset);
-            if (aiSpan) {
+            const hlSpan = findAiSpanAtOffset(fullText, curOffset) || findHighlightSpanAtOffset(fullText, curOffset);
+            if (hlSpan) {
               menu.addSeparator();
               menu.addItem((item) => {
-                item.setTitle("✨ AI Zing Span Controls");
+                item.setTitle(hlSpan.isAi ? "✨ AI Zing Span Controls" : "🎨 Taxonomy Highlight Controls");
                 if (typeof item.setSubmenu === "function") {
                   const sub = item.setSubmenu();
-                  sub.addItem((si) =>
-                    si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
-                      const nextText = promoteAiSpanInText(editor.getValue(), aiSpan);
-                      if (nextText !== editor.getValue()) {
-                        editor.setValue(nextText);
-                        new Notice("✓ Promoted AI Zing span to manual highlight.");
-                      }
-                    })
-                  );
-                  sub.addSeparator();
+                  if (hlSpan.isAi) {
+                    sub.addItem((si) =>
+                      si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
+                        if (this.applySpanEditUndoable(editor, hlSpan, "promote")) {
+                          new Notice("✓ Promoted AI Zing span to manual highlight (Ctrl+Z to undo).");
+                        }
+                      })
+                    );
+                    sub.addSeparator();
+                  }
                   for (const s of visibleSlots) {
                     sub.addItem((si) =>
                       si.setTitle(`🎨 Re-Slot → ● ${s.name}`).onClick(() => {
-                        const nextText = reslotAiSpanInText(editor.getValue(), aiSpan, s, {
-                          backgroundAlpha: this.settings.backgroundAlpha || "80",
-                        });
-                        if (nextText !== editor.getValue()) {
-                          editor.setValue(nextText);
-                          new Notice(`🎨 Re-slotted AI span to ${s.name}.`);
+                        if (this.applySpanEditUndoable(editor, hlSpan, "reslot", s)) {
+                          new Notice(`🎨 Re-slotted highlight to ${s.name} (Ctrl+Z to undo).`);
                         }
                       })
                     );
                   }
                   sub.addSeparator();
                   sub.addItem((si) =>
-                    si.setTitle("× Dismiss AI Span (Keep Plain Text)").onClick(() => {
-                      const nextText = dismissAiSpanInText(editor.getValue(), aiSpan);
-                      if (nextText !== editor.getValue()) {
-                        editor.setValue(nextText);
-                        new Notice("Dismissed AI Zing span.");
+                    si.setTitle(hlSpan.isAi ? "× Dismiss AI Span (Keep Plain Text)" : "× Clear Highlight (Keep Plain Text)").onClick(() => {
+                      if (this.applySpanEditUndoable(editor, hlSpan, "dismiss")) {
+                        new Notice(hlSpan.isAi ? "Dismissed AI Zing span (Ctrl+Z to undo)." : "Cleared highlight (Ctrl+Z to undo).");
                       }
                     })
                   );
@@ -4835,47 +4830,42 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         }
 
         // Human-in-the-Loop AI Zing Span Controls (Promote / Re-Slot / Dismiss) when cursor touches a data-tnt-ai="1" span
+        // Human-in-the-Loop AI & Manual Highlight Span Controls (Promote / Re-Slot / Dismiss / Clear) — native Ctrl+Z undoable
         if (editor && typeof editor.getValue === "function" && typeof editor.posToOffset === "function") {
           try {
             const fullText = editor.getValue();
             const curOffset = editor.posToOffset(editor.getCursor());
-            const aiSpan = findAiSpanAtOffset(fullText, curOffset);
-            if (aiSpan) {
+            const hlSpan = findAiSpanAtOffset(fullText, curOffset) || findHighlightSpanAtOffset(fullText, curOffset);
+            if (hlSpan) {
               menu.addSeparator();
               menu.addItem((item) => {
-                item.setTitle("✨ AI Zing Span Controls");
+                item.setTitle(hlSpan.isAi ? "✨ AI Zing Span Controls" : "🎨 Taxonomy Highlight Controls");
                 if (typeof item.setSubmenu === "function") {
                   const sub = item.setSubmenu();
-                  sub.addItem((si) =>
-                    si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
-                      const nextText = promoteAiSpanInText(editor.getValue(), aiSpan);
-                      if (nextText !== editor.getValue()) {
-                        editor.setValue(nextText);
-                        new Notice("✓ Promoted AI Zing span to manual highlight.");
-                      }
-                    })
-                  );
-                  sub.addSeparator();
+                  if (hlSpan.isAi) {
+                    sub.addItem((si) =>
+                      si.setTitle("✓ Promote to Manual (Keep Color, Remove [AI] Tag)").onClick(() => {
+                        if (this.applySpanEditUndoable(editor, hlSpan, "promote")) {
+                          new Notice("✓ Promoted AI Zing span to manual highlight (Ctrl+Z to undo).");
+                        }
+                      })
+                    );
+                    sub.addSeparator();
+                  }
                   for (const s of visibleSlots) {
                     sub.addItem((si) =>
                       si.setTitle(`🎨 Re-Slot → ● ${s.name}`).onClick(() => {
-                        const nextText = reslotAiSpanInText(editor.getValue(), aiSpan, s, {
-                          backgroundAlpha: this.settings.backgroundAlpha || "80",
-                        });
-                        if (nextText !== editor.getValue()) {
-                          editor.setValue(nextText);
-                          new Notice(`🎨 Re-slotted AI span to ${s.name}.`);
+                        if (this.applySpanEditUndoable(editor, hlSpan, "reslot", s)) {
+                          new Notice(`🎨 Re-slotted highlight to ${s.name} (Ctrl+Z to undo).`);
                         }
                       })
                     );
                   }
                   sub.addSeparator();
                   sub.addItem((si) =>
-                    si.setTitle("× Dismiss AI Span (Keep Plain Text)").onClick(() => {
-                      const nextText = dismissAiSpanInText(editor.getValue(), aiSpan);
-                      if (nextText !== editor.getValue()) {
-                        editor.setValue(nextText);
-                        new Notice("Dismissed AI Zing span.");
+                    si.setTitle(hlSpan.isAi ? "× Dismiss AI Span (Keep Plain Text)" : "× Clear Highlight (Keep Plain Text)").onClick(() => {
+                      if (this.applySpanEditUndoable(editor, hlSpan, "dismiss")) {
+                        new Notice(hlSpan.isAi ? "Dismissed AI Zing span (Ctrl+Z to undo)." : "Cleared highlight (Ctrl+Z to undo).");
                       }
                     })
                   );
@@ -6557,6 +6547,56 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
   }
 
+  applySpanEditUndoable(editor, span, mode, targetSlot = null) {
+    if (!editor || typeof editor.getValue !== "function" || !span) return false;
+    const cur = editor.getValue();
+    const replacement = buildSpanReplacementSnippet(span, mode, targetSlot, {
+      backgroundAlpha: this.settings.backgroundAlpha || "80",
+    });
+    if (replacement === null || replacement === span.full) return false;
+    if (
+      typeof editor.replaceRange === "function" &&
+      typeof editor.offsetToPos === "function" &&
+      cur.slice(span.start, span.end) === span.full
+    ) {
+      editor.replaceRange(replacement, editor.offsetToPos(span.start), editor.offsetToPos(span.end));
+      return true;
+    }
+    const next = cur.slice(0, span.start) + replacement + cur.slice(span.end);
+    if (next !== cur) {
+      editor.setValue(next);
+      return true;
+    }
+    return false;
+  }
+
+  findOutermostHighlightElement(node) {
+    if (!node || typeof node.closest !== "function") return null;
+    const matchSelector = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      const tag = String(el.tagName || "").toLowerCase();
+      if (tag !== "mark" && tag !== "span" && tag !== "u") return false;
+      if (el.getAttribute?.("data-tnt-ai") === "1") return true;
+      const cls = String(el.className || "");
+      if (/\bhl-[a-z0-9_-]+\b/i.test(cls)) return true;
+      const st = String(el.getAttribute?.("style") || "");
+      if (tag === "u" && /text-decoration-color:/i.test(st)) return true;
+      if (tag === "span" && /(?:background-color:|color:)/i.test(st) && String(el.textContent || "").trim().length >= 3) {
+        return true;
+      }
+      if (tag === "mark" && /background-color:/i.test(st)) return true;
+      return false;
+    };
+    let cur = node.nodeType === 1 ? node : node.parentElement;
+    let outermost = null;
+    while (cur && cur.nodeType === 1) {
+      if (cur.classList?.contains("markdown-preview-view") || cur.classList?.contains("cm-content")) break;
+      if (matchSelector(cur)) outermost = cur;
+      cur = cur.parentElement;
+    }
+    return outermost;
+  }
+
   showAiSpanHoverBar(domEl) {
     const { doc, win } = this.getTargetDocWin(domEl);
     if (!domEl || !doc || !doc.body || !win) return;
@@ -6564,11 +6604,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       window.clearTimeout(this._aiHoverHideTimer);
       this._aiHoverHideTimer = null;
     }
-    const spanText = String(domEl.textContent || "").trim();
+    const outerEl = this.findOutermostHighlightElement(domEl) || domEl;
+    const spanText = String(outerEl.textContent || "").trim();
     if (!spanText) return;
+    const isAiDom =
+      outerEl.getAttribute?.("data-tnt-ai") === "1" ||
+      Boolean(outerEl.querySelector?.('[data-tnt-ai="1"]'));
     this.hideAiSpanHoverBar();
 
-    const rect = domEl.getBoundingClientRect();
+    const rect = outerEl.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return;
 
     const pill = doc.createElement("div");
@@ -6580,66 +6624,89 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
     });
     pill.addEventListener("mouseleave", () => {
-      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 200);
+      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 220);
     });
 
     const applyAction = async (mode, targetSlot = null) => {
-      const leaf = this.findNoteLeafForElement(domEl) || this.app.workspace.getMostRecentLeaf?.();
+      const leaf = this.findNoteLeafForElement(outerEl) || this.app.workspace.getMostRecentLeaf?.();
       const file = leaf?.view?.file || this.app.workspace.getActiveFile?.();
       const ed = (leaf ? this.getEditorApiForLeaf(leaf) : null) || this.getActiveEditorAnyView();
-      const transform = (docText) => {
-        const span = findAiSpanByInnerText(docText, spanText);
-        if (!span) return docText;
-        if (mode === "promote") return promoteAiSpanInText(docText, span);
-        if (mode === "reslot" && targetSlot) {
-          return reslotAiSpanInText(docText, span, targetSlot, {
-            backgroundAlpha: this.settings.backgroundAlpha || "80",
-          });
-        }
-        if (mode === "dismiss") return dismissAiSpanInText(docText, span);
-        return docText;
-      };
+      const locateSpan = (docText) =>
+        (isAiDom ? findAiSpanByInnerText(docText, spanText) : null) ||
+        findHighlightSpanByInnerText(docText, spanText);
+
+      let didChange = false;
       if (ed && typeof ed.getValue === "function") {
         const cur = ed.getValue();
-        const next = transform(cur);
-        if (next !== cur) ed.setValue(next);
+        const span = locateSpan(cur);
+        if (span) {
+          didChange = this.applySpanEditUndoable(ed, span, mode, targetSlot);
+        }
       } else if (file && this.app.vault?.process) {
-        await this.app.vault.process(file, transform);
+        await this.app.vault.process(file, (docText) => {
+          const span = locateSpan(docText);
+          if (!span) return docText;
+          const replacement = buildSpanReplacementSnippet(span, mode, targetSlot, {
+            backgroundAlpha: this.settings.backgroundAlpha || "80",
+          });
+          if (replacement === null || replacement === span.full) return docText;
+          didChange = true;
+          return docText.slice(0, span.start) + replacement + docText.slice(span.end);
+        });
       }
       this.hideAiSpanHoverBar();
-      if (mode === "promote") new Notice("✓ Promoted AI Zing span to manual highlight.");
-      else if (mode === "reslot" && targetSlot) new Notice(`🎨 Re-slotted AI span to ${targetSlot.name}.`);
-      else if (mode === "dismiss") new Notice("Dismissed AI Zing span.");
+      if (!didChange) return;
+      if (mode === "promote") new Notice("✓ Promoted AI Zing span to manual highlight (Ctrl+Z to undo).");
+      else if (mode === "reslot" && targetSlot) new Notice(`🎨 Re-slotted highlight to ${targetSlot.name} (Ctrl+Z to undo).`);
+      else if (mode === "dismiss") new Notice(isAiDom ? "Dismissed AI Zing span (Ctrl+Z to undo)." : "Cleared highlight (Ctrl+Z to undo).");
     };
 
-    const btnProm = doc.createElement("button");
-    btnProm.type = "button";
-    btnProm.className = "tnt-ai-hover-btn is-promote";
-    btnProm.textContent = "✓ Promote";
-    setObsTip(btnProm, "Promote to manual highlight (keeps color, removes [AI] tag)");
-    btnProm.addEventListener("click", () => applyAction("promote"));
-    pill.appendChild(btnProm);
+    if (isAiDom) {
+      const btnProm = doc.createElement("button");
+      btnProm.type = "button";
+      btnProm.className = "tnt-ai-hover-btn is-promote";
+      btnProm.textContent = "✓ Promote";
+      setObsTip(btnProm, "Promote to manual highlight (keeps color, removes [AI] tag; Ctrl+Z undoable)");
+      btnProm.addEventListener("click", () => applyAction("promote"));
+      pill.appendChild(btnProm);
+    }
 
+    let reslotArmed = false;
     const swatchTray = doc.createElement("span");
     swatchTray.className = "tnt-ai-reslot-tray";
-    swatchTray.hidden = true;
     for (const s of this.getVisibleSlots()) {
       const dot = doc.createElement("button");
       dot.type = "button";
       dot.className = "tnt-ai-reslot-dot";
       dot.style.backgroundColor = s.hex;
       setObsTip(dot, `Re-slot to ${s.name}`);
-      dot.addEventListener("click", () => applyAction("reslot", s));
+      dot.addEventListener("click", () => {
+        reslotArmed = false;
+        btnReslot.classList.remove("is-active");
+        btnReslot.setAttribute("aria-pressed", "false");
+        swatchTray.classList.remove("is-armed");
+        void applyAction("reslot", s);
+      });
       swatchTray.appendChild(dot);
     }
 
     const btnReslot = doc.createElement("button");
     btnReslot.type = "button";
-    btnReslot.className = "tnt-ai-hover-btn";
+    btnReslot.className = "tnt-ai-hover-btn is-reslot";
     btnReslot.textContent = "🎨 Re-Slot";
-    setObsTip(btnReslot, "Change this AI span to a different taxonomy color");
+    btnReslot.setAttribute("aria-pressed", "false");
+    setObsTip(btnReslot, "Toggle Re-Slot mode, then click a swatch color on the right");
+    btnReslot.addEventListener("mouseenter", () => {
+      swatchTray.classList.add("is-hover-cue");
+    });
+    btnReslot.addEventListener("mouseleave", () => {
+      swatchTray.classList.remove("is-hover-cue");
+    });
     btnReslot.addEventListener("click", () => {
-      swatchTray.hidden = !swatchTray.hidden;
+      reslotArmed = !reslotArmed;
+      btnReslot.classList.toggle("is-active", reslotArmed);
+      btnReslot.setAttribute("aria-pressed", reslotArmed ? "true" : "false");
+      swatchTray.classList.toggle("is-armed", reslotArmed);
     });
     pill.appendChild(btnReslot);
     pill.appendChild(swatchTray);
@@ -6647,14 +6714,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const btnDismiss = doc.createElement("button");
     btnDismiss.type = "button";
     btnDismiss.className = "tnt-ai-hover-btn is-dismiss";
-    btnDismiss.textContent = "× Dismiss";
-    setObsTip(btnDismiss, "Remove this AI highlight while keeping the text");
+    btnDismiss.textContent = isAiDom ? "× Dismiss" : "× Clear";
+    setObsTip(
+      btnDismiss,
+      isAiDom
+        ? "Remove this AI highlight while keeping the plain text (Ctrl+Z undoable)"
+        : "Clear this highlight while keeping the plain text (Ctrl+Z undoable)"
+    );
     btnDismiss.addEventListener("click", () => applyAction("dismiss"));
     pill.appendChild(btnDismiss);
 
     doc.body.appendChild(pill);
-    const pw = pill.offsetWidth || 210;
-    const ph = pill.offsetHeight || 28;
+    const pw = pill.offsetWidth || 260;
+    const ph = pill.offsetHeight || 30;
     const left = Math.max(8, Math.min(win.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
     const top = rect.top - ph - 6 > 8 ? rect.top - ph - 6 : rect.bottom + 6;
     pill.style.left = `${Math.round(left)}px`;
@@ -6760,18 +6832,20 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         }
         scheduleCheck(evt);
       });
-      // Human-in-the-Loop Hover Controls on [data-tnt-ai="1"] Zing spans (Reading View & Live Preview)
+      // Human-in-the-Loop Hover Controls on AI Zing & Manual Taxonomy highlights (Reading View & Live Preview)
       addListener(doc, "mouseover", (evt) => {
-        const target = evt.target?.closest?.('[data-tnt-ai="1"]');
+        if (!evt.target || evt.target.closest?.(".tnt-ai-hover-bar, .tnt-floating-bar, .tnt-ai-bar")) return;
+        const target = this.findOutermostHighlightElement(evt.target);
         if (!target) return;
         const inView = target.closest(".markdown-preview-view, .cm-content");
         if (!inView) return;
+        if (this._barEl) return;
         this.showAiSpanHoverBar(target);
       });
       addListener(doc, "mouseout", (evt) => {
         if (!this._aiHoverEl) return;
         const related = evt.relatedTarget;
-        if (related && (this._aiHoverEl.contains(related) || related.closest?.('[data-tnt-ai="1"]'))) return;
+        if (related && (this._aiHoverEl.contains(related) || this.findOutermostHighlightElement(related))) return;
         if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
         this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 260);
       });
@@ -7260,36 +7334,195 @@ module.exports._helpers = {
   stripLeadingCardEmoji,
   findAiSpanAtOffset,
   findAiSpanByInnerText,
+  findHighlightSpanAtOffset,
+  findHighlightSpanByInnerText,
   promoteAiSpanInText,
   reslotAiSpanInText,
   dismissAiSpanInText,
+  buildSpanReplacementSnippet,
 };
 
-function findAiSpanAtOffset(docText, offset) {
+function isTaxonomyHighlightAttrs(tag, attrs) {
+  const a = String(attrs || "");
+  if (/\bdata-tnt-ai=["']1["']/i.test(a)) return true;
+  if (/\bclass=["'][^"']*\bhl-[a-z0-9_-]+\b[^"']*["']/i.test(a)) return true;
+  if (tag === "u" && /text-decoration-color:/i.test(a)) return true;
+  if (tag === "mark" && /background-color:/i.test(a)) return true;
+  if (tag === "span" && /(?:background-color:|color:)/i.test(a)) return true;
+  return false;
+}
+
+function scanTaxonomySpansInText(docText, { onlyAi = false } = {}) {
   const s = String(docText || "");
-  const re = /<(mark|span|u)\b([^>]*\bdata-tnt-ai=["']1["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+  const tokenRe = /<(\/?)(mark|span|u)\b([^>]*)>/gi;
+  const spans = [];
+  const stack = [];
   let m;
-  while ((m = re.exec(s)) !== null) {
-    const start = m.index;
-    const end = m.index + m[0].length;
-    if (offset >= start && offset <= end) {
-      return { start, end, full: m[0], tag: m[1].toLowerCase(), attrs: m[2], inner: m[3] };
+  while ((m = tokenRe.exec(s)) !== null) {
+    const isClose = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    const attrs = m[3] || "";
+    if (!isClose) {
+      stack.push({ tag, attrs, start: m.index, openEnd: m.index + m[0].length });
+    } else {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].tag === tag) {
+          const open = stack.splice(i, 1)[0];
+          if (!isTaxonomyHighlightAttrs(tag, open.attrs)) break;
+          const end = m.index + m[0].length;
+          const inner = s.slice(open.openEnd, m.index);
+          const isAi =
+            /\bdata-tnt-ai=["']1["']/i.test(open.attrs) ||
+            /\bdata-tnt-ai=["']1["']/i.test(inner);
+          if (!onlyAi || isAi) {
+            spans.push({
+              start: open.start,
+              end,
+              full: s.slice(open.start, end),
+              tag,
+              attrs: open.attrs,
+              inner,
+              isAi,
+            });
+          }
+          break;
+        }
+      }
     }
+  }
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const outermost = [];
+  for (const sp of spans) {
+    const insidePrev = outermost.some((o) => sp.start >= o.start && sp.end <= o.end);
+    if (!insidePrev) outermost.push(sp);
+  }
+  return outermost;
+}
+
+function findAiSpanAtOffset(docText, offset) {
+  const spans = scanTaxonomySpansInText(docText, { onlyAi: true });
+  for (const sp of spans) {
+    if (offset >= sp.start && offset <= sp.end) return sp;
+  }
+  return null;
+}
+
+function findHighlightSpanAtOffset(docText, offset) {
+  const spans = scanTaxonomySpansInText(docText, { onlyAi: false });
+  for (const sp of spans) {
+    if (offset >= sp.start && offset <= sp.end) return sp;
   }
   return null;
 }
 
 function findAiSpanByInnerText(docText, targetPlainText) {
-  const s = String(docText || "");
   const needle = String(targetPlainText || "").replace(/\s+/g, " ").trim().toLowerCase();
   if (!needle) return null;
-  const re = /<(mark|span|u)\b([^>]*\bdata-tnt-ai=["']1["'][^>]*)>([\s\S]*?)<\/\1>/gi;
-  let m;
-  while ((m = re.exec(s)) !== null) {
-    const plain = stripHtmlTags(m[3]).replace(/\s+/g, " ").trim().toLowerCase();
-    if (plain === needle || (needle.length >= 12 && plain.includes(needle))) {
-      return { start: m.index, end: m.index + m[0].length, full: m[0], tag: m[1].toLowerCase(), attrs: m[2], inner: m[3] };
+  const spans = scanTaxonomySpansInText(docText, { onlyAi: true });
+  for (const sp of spans) {
+    const plain = stripHtmlTags(sp.inner).replace(/\s+/g, " ").trim().toLowerCase();
+    if (plain === needle) return sp;
+  }
+  if (needle.length >= 10) {
+    for (const sp of spans) {
+      const plain = stripHtmlTags(sp.inner).replace(/\s+/g, " ").trim().toLowerCase();
+      if (plain.includes(needle) || needle.includes(plain)) return sp;
     }
+  }
+  return null;
+}
+
+function findHighlightSpanByInnerText(docText, targetPlainText) {
+  const needle = String(targetPlainText || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!needle) return null;
+  const spans = scanTaxonomySpansInText(docText, { onlyAi: false });
+  for (const sp of spans) {
+    const plain = stripHtmlTags(sp.inner).replace(/\s+/g, " ").trim().toLowerCase();
+    if (plain === needle) return sp;
+  }
+  if (needle.length >= 10) {
+    for (const sp of spans) {
+      const plain = stripHtmlTags(sp.inner).replace(/\s+/g, " ").trim().toLowerCase();
+      if (plain.includes(needle) || needle.includes(plain)) return sp;
+    }
+  }
+  return null;
+}
+
+function recolorTagAttrsForSlot(tag, attrs, targetSlot, hex, alpha) {
+  let out = String(attrs || "");
+  if (tag === "mark") {
+    const markCls = targetSlot.mark || `hl-slot-${targetSlot.num || "1"}`;
+    if (/\bclass=["'][^"']*["']/i.test(out)) {
+      out = out.replace(/\bclass=["'][^"']*["']/i, `class="${markCls}"`);
+    } else {
+      out = ` class="${markCls}"` + out;
+    }
+    if (/background-color:/i.test(out)) {
+      out = out.replace(/background-color:\s*[^;"']+/i, `background-color: ${hex.toLowerCase()}${alpha}`);
+    }
+    if (/border-bottom-color:/i.test(out)) {
+      out = out.replace(/border-bottom-color:\s*[^;"']+/i, `border-bottom-color: ${hex}`);
+    }
+  } else if (tag === "u") {
+    if (/text-decoration-color:/i.test(out)) {
+      out = out.replace(/text-decoration-color:\s*[^;"']+/i, `text-decoration-color: ${hex}`);
+    }
+  } else if (tag === "span") {
+    if (/background-color:/i.test(out)) {
+      out = out.replace(/background-color:\s*[^;"']+/i, `background-color: ${hex.toLowerCase()}${alpha}`);
+    } else if (/color:/i.test(out)) {
+      out = out.replace(/color:\s*[^;"']+/i, `color: ${hex}`);
+    }
+  }
+  if (targetSlot.name && /\btitle=["']\[AI\][^"']*["']/i.test(out)) {
+    const safeName = String(targetSlot.name).replace(/"/g, "&quot;");
+    out = out.replace(
+      /\btitle=["'](\[AI\]\s*)([^:"']*)(:[^"']*)?["']/i,
+      (_, pre, _oldName, tail) => `title="${pre}${safeName}${tail || ""}"`
+    );
+  }
+  return out;
+}
+
+function unwrapAllTaxonomyHighlightTags(html) {
+  let cur = String(html || "");
+  for (let pass = 0; pass < 6; pass++) {
+    const next = cur.replace(/<(mark|span|u)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (full, tag, attrs, inner) => {
+      return isTaxonomyHighlightAttrs(tag.toLowerCase(), attrs) ? inner : full;
+    });
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+function buildSpanReplacementSnippet(span, mode, targetSlot = null, { backgroundAlpha = "80" } = {}) {
+  if (!span) return null;
+  if (mode === "promote") {
+    const stripAiAttrs = (attrs) =>
+      String(attrs || "")
+        .replace(/\s*\bdata-tnt-ai=["']1["']/gi, "")
+        .replace(/\s*\btitle=["']\[AI\][^"']*["']/gi, "");
+    const cleanOuter = stripAiAttrs(span.attrs);
+    const cleanInner = String(span.inner || "").replace(/<(mark|span|u)\b([^>]*)>/gi, (full, tag, attrs) =>
+      `<${tag}${stripAiAttrs(attrs)}>`
+    );
+    return `<${span.tag}${cleanOuter}>${cleanInner}</${span.tag}>`;
+  }
+  if (mode === "reslot" && targetSlot) {
+    const hex = validHex(targetSlot.hex, "#FFD400");
+    const alpha = /^[0-9a-f]{2}$/i.test(String(backgroundAlpha || "")) ? String(backgroundAlpha).toLowerCase() : "80";
+    const outerAttrs = recolorTagAttrsForSlot(span.tag, span.attrs, targetSlot, hex, alpha);
+    const updatedInner = String(span.inner || "").replace(/<(mark|span|u)\b([^>]*)>/gi, (full, tag, attrs) => {
+      const tLow = tag.toLowerCase();
+      if (!isTaxonomyHighlightAttrs(tLow, attrs)) return full;
+      return `<${tag}${recolorTagAttrsForSlot(tLow, attrs, targetSlot, hex, alpha)}>`;
+    });
+    return `<${span.tag}${outerAttrs}>${updatedInner}</${span.tag}>`;
+  }
+  if (mode === "dismiss") {
+    return unwrapAllTaxonomyHighlightTags(span.inner);
   }
   return null;
 }
@@ -7297,41 +7530,20 @@ function findAiSpanByInnerText(docText, targetPlainText) {
 function promoteAiSpanInText(docText, span) {
   if (!span) return String(docText || "");
   const s = String(docText || "");
-  const cleanAttrs = span.attrs
-    .replace(/\s*\bdata-tnt-ai=["']1["']/gi, "")
-    .replace(/\s*\btitle=["']\[AI\][^"']*["']/gi, "");
-  const promoted = `<${span.tag}${cleanAttrs}>${span.inner}</${span.tag}>`;
-  return s.slice(0, span.start) + promoted + s.slice(span.end);
+  const promoted = buildSpanReplacementSnippet(span, "promote");
+  return promoted === null ? s : s.slice(0, span.start) + promoted + s.slice(span.end);
 }
 
 function reslotAiSpanInText(docText, span, targetSlot, { backgroundAlpha = "80" } = {}) {
   if (!span || !targetSlot) return String(docText || "");
   const s = String(docText || "");
-  const hex = validHex(targetSlot.hex, "#FFD400");
-  const alpha = /^[0-9a-f]{2}$/i.test(String(backgroundAlpha || "")) ? String(backgroundAlpha).toLowerCase() : "80";
-  let attrs = span.attrs;
-  if (span.tag === "mark") {
-    const markCls = targetSlot.mark || `hl-slot-${targetSlot.num || "1"}`;
-    if (/\bclass=["'][^"']*["']/i.test(attrs)) {
-      attrs = attrs.replace(/\bclass=["'][^"']*["']/i, `class="${markCls}"`);
-    } else {
-      attrs = ` class="${markCls}"` + attrs;
-    }
-  } else if (span.tag === "u") {
-    attrs = attrs.replace(/text-decoration-color:\s*[^;"']+/i, `text-decoration-color: ${hex}`);
-  } else {
-    if (/background-color:/i.test(attrs)) {
-      attrs = attrs.replace(/background-color:\s*[^;"']+/i, `background-color: ${hex.toLowerCase()}${alpha}`);
-    } else if (/color:/i.test(attrs)) {
-      attrs = attrs.replace(/color:\s*[^;"']+/i, `color: ${hex}`);
-    }
-  }
-  const updated = `<${span.tag}${attrs}>${span.inner}</${span.tag}>`;
-  return s.slice(0, span.start) + updated + s.slice(span.end);
+  const updated = buildSpanReplacementSnippet(span, "reslot", targetSlot, { backgroundAlpha });
+  return updated === null ? s : s.slice(0, span.start) + updated + s.slice(span.end);
 }
 
 function dismissAiSpanInText(docText, span) {
   if (!span) return String(docText || "");
   const s = String(docText || "");
-  return s.slice(0, span.start) + span.inner + s.slice(span.end);
+  const unwrapped = buildSpanReplacementSnippet(span, "dismiss");
+  return unwrapped === null ? s : s.slice(0, span.start) + unwrapped + s.slice(span.end);
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.1 · 2026-12-18
+
+- **🎨 Synchronized Layered Re-Slot, Native `Ctrl+Z` Undo & Manual Highlight Hover Bar (`src/main.js`, `styles.css`):**
+  - **Outermost Balanced Span Resolution:** Hovering or right-clicking layered AI Zing highlights (`<mark>...<u ...>...</u></mark>`) now resolves the full outermost highlight span and updates **both** the outer highlight and inner underline together on **Re-Slot**, strips `data-tnt-ai` from all layers on **Promote**, and cleanly unwraps all nested layers on **Dismiss / Clear**.
+  - **Native `Ctrl+Z` Undo:** Switched Promote, Re-Slot, Dismiss, and Clear from whole-document `editor.setValue()` to targeted CodeMirror 6 `editor.replaceRange()` edits so every hover or context-menu highlight change is immediately `Ctrl+Z` undoable without losing scroll position.
+  - **Depressed `🎨 Re-Slot` Toggle & Glowing Swatch Frame:** `🎨 Re-Slot` now acts as a depressed toggle button that illuminates an outer accent border around the swatch tray (and previews on hover) to clearly signal color selection.
+  - **Hover Controls on Promoted & Manual Highlights:** Hovering any existing Taxonomy highlight (even after promotion or manual `Alt+1..9` coding) now pops a compact **`🎨 Re-Slot` / `× Clear`** hover pill so you never have to re-select a sentence to recolor or clear it.
+
 ## 1.11.0 · 2026-12-18
 
 - **Full Detached Pop-Out Window Support (Floating Palette, AI Zing Bar, Popovers & Dynamic Styles):**

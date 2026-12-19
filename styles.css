@@ -103,11 +103,32 @@
   background: rgba(239, 68, 68, 0.14);
 }
 
+.tnt-ai-hover-btn.is-reslot.is-active {
+  border-color: var(--interactive-accent, #a78bfa);
+  background: rgba(167, 139, 250, 0.24);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(167, 139, 250, 0.35);
+  transform: translateY(0.5px);
+}
+
 .tnt-ai-reslot-tray {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 4px;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.tnt-ai-reslot-tray.is-hover-cue {
+  border-color: rgba(167, 139, 250, 0.65);
+  background: rgba(167, 139, 250, 0.1);
+}
+
+.tnt-ai-reslot-tray.is-armed {
+  border-color: var(--interactive-accent, #a78bfa);
+  background: rgba(167, 139, 250, 0.18);
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.32);
 }
 
 .tnt-ai-reslot-dot {
@@ -118,6 +139,12 @@
   border-radius: 50%;
   border: 1px solid rgba(128, 128, 128, 0.5);
   cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.tnt-ai-reslot-dot:hover {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
 }
 
 /* 1. Floating 3-Mode Swatch Bar */
