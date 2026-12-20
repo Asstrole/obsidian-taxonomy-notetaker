@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.12.0 · 2026-12-20
+
+### Added
+- **Researcher Suite Registry integration (`src/main.js`):** Registers `"taxonomy-notetaker"` (`layer: 1`) on `window.__researcherSuiteRegistry` exposing `getHealth`, `getPalette`, `applyPalette`, and `getActions`.
+- **Multi-line `extractCodedPassages` (`src/main.js`):** Captures `<mark>`, colored `<span>`, and colored `<u>` highlights spanning line breaks in Digest & Visual Summary Card exports without duplicating single-line captures.
+- **Obsidian 1.13+ Settings Search (`src/main.js`):** Added `getSettingDefinitions()` to `TaxonomyNotetakerSettingTab`.
+
+### Fixed
+- **AI-attributed tag unwrap (`src/main.js`):** Broadened `stripTextColorOnly`, `stripHighlightOnly`, and `stripUnderlineColorOnly` (zero regex lookbehinds) to unwrap spans/underlines carrying `data-tnt-ai="1"`, `title`, or `class` attributes without nesting duplicate tags.
+- **Decorative `●` dot guard (`src/main.js`):** `scanTaxonomySpansInText()` skips decorative `<span style="color:...">●</span>` bullets and `<3`-char icons so right-click menus don't falsely offer Highlight Controls.
+- **Bounded `_pronAudioCache` LRU (`src/main.js`):** Caps cached pronunciation blob URLs at 50 entries and calls `URL.revokeObjectURL()` on eviction.
+- **Canonical naming:** Replaced remaining user-facing `"Taxonomy PDF Triage"` labels with **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys) and updated fallback versions to `1.12.0`.
+
+## 1.11.2 · 2026-12-19
+- Unified 76×46 Bento SVG branding logo.
+
 ## 1.11.1 · 2026-12-18
 
 - **🎨 Synchronized Layered Re-Slot, Native `Ctrl+Z` Undo & Manual Highlight Hover Bar (`src/main.js`, `styles.css`):**

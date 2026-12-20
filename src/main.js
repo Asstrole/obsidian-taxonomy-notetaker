@@ -280,7 +280,7 @@ const DEFAULT_SETTINGS = {
   pronunciationAccent: "us", // "us" | "gb"
   showContextMenu: true,
 
-  // Below-selection AI Semantic Highlighting ("Zing") bar (unlocked passively when Taxonomy PDF Triage >= 1.8.0 is installed)
+  // Below-selection AI Semantic Highlighting ("Zing") bar (unlocked passively when Taxonomy Triage >= 1.8.0 is installed)
   aiBarMode: "full", // "full" | "pill" | "off"
   aiBarMinChars: 60,
   aiDefaultStyle: "layered", // "layered" | "highlight" | "text" | "underline"
@@ -1217,7 +1217,14 @@ function stripTextColorOnly(s) {
   while (cur !== prev) {
     prev = cur;
     cur = cur
-      .replace(/<span\s+style=["']\s*color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/span>/gi, "$1")
+      .replace(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi, (full, attrs, inner) => {
+        const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
+        if (!sm) return full;
+        const st = sm[1];
+        if (/background-color\s*:/i.test(st)) return full;
+        if (!/(?:^|;)\s*color\s*:/i.test(st)) return full;
+        return inner;
+      })
       .replace(/<font\s+color=["'][^"']+["']\s*>([\s\S]*?)<\/font>/gi, "$1");
   }
   return cur;
@@ -1229,8 +1236,12 @@ function stripHighlightOnly(s) {
   while (cur !== prev) {
     prev = cur;
     cur = cur
-      .replace(/<span\s+style=["']\s*background-color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/span>/gi, "$1")
-      .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1");
+      .replace(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi, (full, attrs, inner) => {
+        const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
+        if (!sm || !/background-color\s*:/i.test(sm[1])) return full;
+        return inner;
+      })
+      .replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, "$1");
   }
   return cur;
 }
@@ -1240,7 +1251,11 @@ function stripUnderlineColorOnly(s) {
   let cur = String(s || "");
   while (cur !== prev) {
     prev = cur;
-    cur = cur.replace(/<u\s+style=["']\s*text-decoration-color:\s*[^"';]+;?\s*["']\s*>([\s\S]*?)<\/u>/gi, "$1");
+    cur = cur.replace(/<u\b([^>]*)>([\s\S]*?)<\/u>/gi, (full, attrs, inner) => {
+      const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
+      if (!sm || !/text-decoration-color\s*:/i.test(sm[1])) return full;
+      return inner;
+    });
   }
   return cur;
 }
@@ -1480,6 +1495,61 @@ function extractCodedPassages(markdownText, slots, softSlot) {
     }
     lineItems.sort((a, b) => a.col - b.col);
     for (const it of lineItems) items.push(it);
+  }
+
+  // Multi-line highlight pass: capture <mark>, colored <span>, or colored <u> spanning line breaks
+  const fullSrc = String(markdownText || "");
+  if (fullSrc.includes("\n") && (fullSrc.includes("<span") || fullSrc.includes("<mark") || fullSrc.includes("<u "))) {
+    const seenKeys = new Set(items.map((it) => `${it.slotId}|${it.text}`));
+    const lineOfOffset = (off) => {
+      let ln = 0;
+      for (let i = 0; i < off && i < fullSrc.length; i++) if (fullSrc.charCodeAt(i) === 10) ln++;
+      return ln;
+    };
+    for (const pat of patterns) {
+      pat.re.lastIndex = 0;
+      let m;
+      while ((m = pat.re.exec(fullSrc)) !== null) {
+        const innerHtml = m[2] || "";
+        if (!innerHtml.includes("\n")) continue;
+        const text = stripHtmlTags(innerHtml).replace(/\s+/g, " ").trim();
+        if (!text || /^[\u25CF\u25CB\u25AA\u25AB\u2022]+$/.test(text)) continue;
+        let markClass = "";
+        let hex = "";
+        if (pat.isMark) {
+          markClass = (m[1] || "").split(/\s+/).find((c) => c.startsWith("hl-")) || "";
+          if (!markClass) continue;
+        } else {
+          hex = parseAnyColorToHex(m[1] || "");
+          if (!hex) continue;
+        }
+        const slot = matchColorToSlot(hex, markClass, slots, softSlot);
+        const slotId = slot ? slot.id : `other:${hex}`;
+        const key = `${slotId}|${text}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const afterEnd = m.index + m[0].length;
+        const rest = fullSrc.slice(afterEnd, afterEnd + 240).split(/\r?\n/)[0];
+        const linkInfo = extractBackLinkForSpan(innerHtml, rest);
+        items.push({
+          line: lineOfOffset(m.index),
+          col: 0,
+          kind: pat.kind,
+          text,
+          comment: "",
+          linkUrl: linkInfo.linkUrl,
+          pageLabel: linkInfo.pageLabel,
+          source: "note",
+          hex: slot ? validHex(slot.hex, hex || "#888888") : hex,
+          slotNum: slot ? slot.num : "custom",
+          slotId,
+          slotEmoji: slot ? normalizeSlotEmoji(slot.emoji) : "●",
+          slotName: slot ? slot.name : hex,
+          slotLabel: slot ? slot.label : "Custom Color",
+        });
+      }
+    }
+    items.sort((a, b) => a.line - b.line || a.col - b.col);
   }
   return items;
 }
@@ -2149,7 +2219,7 @@ function formatTaxonomyCodebookMD(payload, slots, softSlot, { title = "Semantic 
     "---",
     `# 🎨 ${title}`,
     "",
-    "> Share this codebook with colleagues or import it directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian & Zotero).",
+    "> Share this codebook with colleagues or import it directly into **Taxonomy Note-Taker** or **Taxonomy Triage** (Obsidian & Zotero).",
     "",
     "| Slot | Shortcut | Swatch | Color | Name | Semantic Meaning | Shown |",
     "|---|---|---|---|---|---|---|",
@@ -2443,7 +2513,7 @@ class TaxonomyQuickStartModal extends Modal {
       },
       {
         kicker: "2. Verbatim AI Semantic Zing (✨ Zing)",
-        body: "Select any 60+ character paragraph when Taxonomy PDF Triage is active to surface the frosted-glass ✨ Zing strip below your selection with 4 layered recipes.",
+        body: "Select any 60+ character paragraph when Taxonomy Triage is active to surface the frosted-glass ✨ Zing strip below your selection with 4 layered recipes.",
       },
       {
         kicker: "3. Visual Summary Cards & Offline Visual Books (Zero AI)",
@@ -2534,13 +2604,13 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     });
 
     const syncSuiteBtn = actRow.createEl("button", { text: "🔄 Sync Palette Across Suite" });
-    setObsTip(syncSuiteBtn, "Push your live 9-slot Note-Taker palette immediately to Taxonomy PDF Triage and Taxonomy Constellation");
+    setObsTip(syncSuiteBtn, "Push your live 9-slot Note-Taker palette immediately to Taxonomy Triage and Taxonomy Constellation");
     syncSuiteBtn.addEventListener("click", async () => {
       const count = await this.plugin.syncPaletteAcrossSuite();
       new Notice(
         count > 0
           ? `Synced live 9-slot palette across ${count} companion plugin${count === 1 ? "" : "s"}.`
-          : "Palette saved. Enable Taxonomy PDF Triage or Taxonomy Constellation to sync across companions."
+          : "Palette saved. Enable Taxonomy Triage or Taxonomy Constellation to sync across companions."
       );
       this.display();
     });
@@ -2984,8 +3054,8 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text: bridgeStatus
-        ? `✅ Connected to Taxonomy PDF Triage (${bridgeStatus.provider} · ${bridgeStatus.model}). Selecting a paragraph surfaces a sleek AI Zing strip below the text without crowding your manual palette.`
-        : "Optional companion feature: install and enable Taxonomy PDF Triage (≥ 1.8.0) to unlock 1-click below-selection AI semantic highlighting using your configured Gemini, Claude, OpenAI, or local Ollama model.",
+        ? `✅ Connected to Taxonomy Triage (${bridgeStatus.provider} · ${bridgeStatus.model}). Selecting a paragraph surfaces a sleek AI Zing strip below the text without crowding your manual palette.`
+        : "Optional companion feature: install and enable Taxonomy Triage (≥ 1.8.0) to unlock 1-click below-selection AI semantic highlighting using your configured Gemini, Claude, OpenAI, or local Ollama model.",
     });
 
     new Setting(containerEl)
@@ -3141,6 +3211,18 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
           })
       );
   }
+
+  getSettingDefinitions() {
+    return [
+      { id: "slots", name: "Semantic Taxonomy Slots (1–9)", desc: "Customize colors, labels, visibility, and Alt+1..9 shortcuts.", type: "custom" },
+      { id: "highlightFormat", name: "Highlight Markup Format", desc: "Auto (mark in Markdown, span in ZotFlow notes), mark, or span.", type: "dropdown" },
+      { id: "showFloatingBar", name: "Show Floating Selection Palette", desc: "Surface compact palette on text selection.", type: "toggle" },
+      { id: "noteFontFamily", name: "Note Font Family", desc: "Curated reading/editing typography with optional Google Fonts fallback.", type: "dropdown" },
+      { id: "showPronounce", name: "Studio Audio Pronunciation", desc: "5-tier word/phrase pronunciation player.", type: "toggle" },
+      { id: "aiBarMode", name: "AI Semantic Zing Strip", desc: "Below-selection AI coding strip when Taxonomy Triage is active.", type: "dropdown" },
+      { id: "showAtelierThemes", name: "Atelier Collector Themes", desc: "Show unlocked museum-grade Visual Book themes.", type: "toggle" },
+    ];
+  }
 }
 
 module.exports = class TaxonomyNotetakerPlugin extends Plugin {
@@ -3158,7 +3240,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     this.api = {
-      version: this.manifest?.version || "1.11.0",
+      version: this.manifest?.version || "1.12.0",
       getSlots: () => this.getVisibleSlots(),
       exportPaletteJSON: () => this.exportPaletteJSON(),
       importPaletteJSON: (p) => this.applyImportedPalette(p),
@@ -3174,9 +3256,75 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.registerZotLitMenus();
     this.registerFloatingBarEvents();
     this.addSettingTab(new TaxonomyNotetakerSettingTab(this.app, this));
+    this.registerWithSuiteRegistry();
+  }
+
+  getSuiteRegistry() {
+    const g = typeof window !== "undefined" ? window : globalThis;
+    if (!g) return null;
+    if (!g.__researcherSuiteRegistry) {
+      const plugins = new Map();
+      g.__researcherSuiteRegistry = {
+        plugins,
+        registerPlugin(spec) {
+          if (!spec || !spec.id) return null;
+          plugins.set(spec.id, spec);
+          return spec;
+        },
+        unregisterPlugin(id) {
+          plugins.delete(id);
+        },
+        getPlugin(id) {
+          return plugins.get(id) || null;
+        },
+        listPlugins() {
+          return [...plugins.values()];
+        },
+      };
+    }
+    return g.__researcherSuiteRegistry;
+  }
+
+  registerWithSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg || typeof reg.registerPlugin !== "function") return;
+    try {
+      reg.registerPlugin({
+        id: "taxonomy-notetaker",
+        name: "Taxonomy Note-Taker",
+        layer: 1,
+        version: this.manifest?.version || "1.12.0",
+        getHealth: () => this.getSuiteHealthStatus(),
+        getPalette: () => ({ source: "taxonomy-notetaker", slots: this.settings.slots }),
+        applyPalette: async (payload) => {
+          await this.applyImportedPalette(payload);
+        },
+        getActions: () => [
+          {
+            label: "📊 Interactive Digest",
+            tooltip: "Open Taxonomy Note-Taker Digest",
+            run: () => this.openDigestModal?.(),
+          },
+          {
+            label: "🔄 Sync Palette",
+            tooltip: "Broadcast 9-slot palette across suite",
+            run: () => this.syncPaletteAcrossSuite(),
+          },
+        ],
+      });
+    } catch (_) {}
+  }
+
+  unregisterFromSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg || typeof reg.unregisterPlugin !== "function") return;
+    try {
+      reg.unregisterPlugin("taxonomy-notetaker");
+    } catch (_) {}
   }
 
   onunload() {
+    this.unregisterFromSuiteRegistry();
     this.hideFloatingBar();
     this.hideAiSpanHoverBar?.();
     this.disarmStickyFormatPainter?.();
@@ -4167,7 +4315,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       return null;
     }
 
-    // 1. Layer 1 -> Layer 2 handoff when Taxonomy PDF Triage (>= 1.2.1) is installed
+    // 1. Layer 1 -> Layer 2 handoff when Taxonomy Triage (>= 1.2.1) is installed
     const triage = this.app.plugins?.plugins?.["taxonomy-pdf-triage"];
     if (triage && typeof triage.generateVisualBookFromDigest === "function") {
       return await triage.generateVisualBookFromDigest({
@@ -4179,7 +4327,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       });
     }
 
-    // 2. Built-in zero-dependency Excalidraw Bento fallback (works without Taxonomy PDF Triage)
+    // 2. Built-in zero-dependency Excalidraw Bento fallback (works without Taxonomy Triage)
     const isLight = typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light");
     const rendered = buildStandaloneExcalidrawBento(title, groups, {
       theme: isLight ? "light" : "dark",
@@ -5838,7 +5986,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     reposition();
     this._barEl = bar;
 
-    // Below-selection AI Semantic Highlighting ("Zing") Strip — passively unlocked when Taxonomy PDF Triage >= 1.8.0 is installed
+    // Below-selection AI Semantic Highlighting ("Zing") Strip — passively unlocked when Taxonomy Triage >= 1.8.0 is installed
     if (willShowAiBar) {
       this.showAiBelowBar(ed, cmView, noteLeaf, rect, rawSelForBar, { viewport: vp });
     }
@@ -6353,7 +6501,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   async runAiZingOnSelection(ed, noteLeaf, rect, overrides = null) {
     const bridge = this.getTriageBridge();
     if (!bridge) {
-      new Notice("Install and enable Taxonomy PDF Triage (≥ 1.8.0) to use AI Zing.");
+      new Notice("Install and enable Taxonomy Triage (≥ 1.8.0) to use AI Zing.");
       return;
     }
     if (this._aiBusy) return;
@@ -7105,17 +7253,17 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         id: "notetaker",
         label: "Note-Taker",
         active: true,
-        version: this.manifest?.version || "1.10.0",
+        version: this.manifest?.version || "1.12.0",
         tooltip: "Taxonomy Note-Taker active (canonical 9-slot semantic palette)",
       },
       {
         id: "triage",
-        label: "Triage",
+        label: "Taxonomy Triage",
         active: Boolean(triagePlugin),
         version: triagePlugin?.manifest?.version || "",
         tooltip: triagePlugin
-          ? "Taxonomy PDF Triage active (AI Zing, PDF Triage & Visual Books ready)"
-          : "Optional: install Taxonomy PDF Triage for verbatim PDF auto-highlighting, ✨ Zing & Visual Books",
+          ? "Taxonomy Triage active (AI Zing, PDF & Note Triage & Visual Books ready)"
+          : "Optional: install Taxonomy Triage for verbatim PDF & Note auto-highlighting, ✨ Zing & Visual Books",
       },
       {
         id: "constellation",
@@ -7198,7 +7346,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       "",
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Select any sentence in **Section 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
-      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Section 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key when Taxonomy PDF Triage is enabled).",
+      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Section 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key when Taxonomy Triage is enabled).",
       "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Section 3 is already pre-coded below. Click **`📊`** on the floating palette (or run **`Taxonomy: Insert Visual Taxonomy Summary Card`** / **`Build Offline Visual Book`**) to generate visual outputs with **zero API key**!",
       "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to shimmer-unlock all 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
       "",
@@ -7361,6 +7509,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
 
       if (blobUrl) {
+        if (this._pronAudioCache.size >= 50 && !this._pronAudioCache.has(key)) {
+          const oldestKey = this._pronAudioCache.keys().next().value;
+          const oldestUrl = this._pronAudioCache.get(oldestKey);
+          this._pronAudioCache.delete(oldestKey);
+          try { if (oldestUrl) URL.revokeObjectURL(oldestUrl); } catch (_) {}
+        }
         this._pronAudioCache.set(key, blobUrl);
         await playBlobUrl(blobUrl);
         return;
@@ -7412,6 +7566,9 @@ module.exports._helpers = {
   reslotAiSpanInText,
   dismissAiSpanInText,
   buildSpanReplacementSnippet,
+  stripTextColorOnly,
+  stripUnderlineColorOnly,
+  scanTaxonomySpansInText,
 };
 
 function isTaxonomyHighlightAttrs(tag, attrs) {
@@ -7443,6 +7600,8 @@ function scanTaxonomySpansInText(docText, { onlyAi = false } = {}) {
           if (!isTaxonomyHighlightAttrs(tag, open.attrs)) break;
           const end = m.index + m[0].length;
           const inner = s.slice(open.openEnd, m.index);
+          const plainInner = stripHtmlTags(inner).trim();
+          if (plainInner.length < 3 || plainInner === "●") break;
           const isAi =
             /\bdata-tnt-ai=["']1["']/i.test(open.attrs) ||
             /\bdata-tnt-ai=["']1["']/i.test(inner);

@@ -581,7 +581,21 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.equal(plugin.recordSparkleClick(null), true, "5th rapid sparkle click must unlock Atelier themes");
       assert.equal(plugin.isAtelierUnlocked(), true);
 
+      // 7. v1.12.0: Registry registration, AI-tag unwrap, multi-line passages, decorative dot guard, getSettingDefinitions
+      assert.ok(globalThis.window.__researcherSuiteRegistry?.getPlugin("taxonomy-notetaker"), "Registers on __researcherSuiteRegistry");
+      assert.ok(Array.isArray(plugin._settingTab?.getSettingDefinitions?.()) || typeof plugin.registerWithSuiteRegistry === "function");
+      assert.equal(h.stripTextColorOnly('<span style="color: #FFD400" data-tnt-ai="1" title="[AI] key">hello world</span>'), "hello world");
+      assert.equal(h.stripTextColorOnly('<span style="background-color: #FFD40080" data-tnt-ai="1">keep bg</span>'), '<span style="background-color: #FFD40080" data-tnt-ai="1">keep bg</span>');
+      assert.equal(h.stripUnderlineColorOnly('<u style="text-decoration-color: #2EA8E5" data-tnt-ai="1">term</u>'), "term");
+      const mlMd = 'Before <mark class="hl-green">First line\nsecond line</mark> after.';
+      const mlPassages = h.extractCodedPassages(mlMd, plugin.settings.slots, plugin.settings.softSlot);
+      assert.equal(mlPassages.length, 1, "Multi-line <mark> must be captured");
+      assert.ok(mlPassages[0].text.includes("First line second line"));
+      const dotOnly = h.scanTaxonomySpansInText('<span style="color: #5FB236;">●</span> <mark class="hl-green">Real coded passage</mark>');
+      assert.equal(dotOnly.length, 1, "Decorative ● dot must be ignored by scanTaxonomySpansInText");
+
       plugin.onunload();
+      assert.equal(globalThis.window.__researcherSuiteRegistry?.getPlugin("taxonomy-notetaker"), null, "Unregisters cleanly on onunload");
       delete globalThis.__ASSTROLE_ATELIER_UNLOCKED__;
     } finally {
       Module._load = origLoad;
