@@ -4086,8 +4086,7 @@ class TaxonomyBatchRecolorModal extends Modal {
     setObsTip(helpBtn, "Show or hide 3-step Batch Recolor & Safety Preview Guide");
     const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
     const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
-    if (clusterEl && aaMark) clusterEl.insertBefore(helpBtn, aaMark);
-    else if (aaMark) head.insertBefore(helpBtn, aaMark);
+    if (aaMark && aaMark.parentNode) aaMark.parentNode.insertBefore(helpBtn, aaMark);
 
     const helpHost = contentEl.createDiv({ cls: "tnt-modal-help-grid is-hidden" });
     for (const [k, t, b] of [
@@ -4340,8 +4339,7 @@ class TaxonomyContrastAuditModal extends Modal {
     setObsTip(helpBtn, "Open rigorous 4-tab WCAG 2.1 Contrast & Auto-Fix Guide");
     const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
     const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
-    if (clusterEl && aaMark) clusterEl.insertBefore(helpBtn, aaMark);
-    else if (aaMark) head.insertBefore(helpBtn, aaMark);
+    if (aaMark && aaMark.parentNode) aaMark.parentNode.insertBefore(helpBtn, aaMark);
 
     const alpha = String(this.plugin.settings.backgroundAlpha || "80").toUpperCase();
     const alphaPct = Math.round((parseInt(alpha, 16) || 128) / 255 * 100);
