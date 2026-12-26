@@ -1,9 +1,65 @@
 # Changelog
 
+## [1.16.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified `--aa-uh-*` Headers, `Apps ▾` Floating Docks, Multi-Window Menu Guard & Capture Cart v2 (`2026-12-25` Public Beta):** Shipped Amber-Gold `--aa-uh-*` header, Safari/iOS `-webkit-backdrop-filter` parity, `esbuild` minified bundle, and popout-safe modal routing; standardized single-source `--aa-uh-*` headers (`76×46` workspace/modal & `56×34` sidebar Bento graphics, micro `L0–L5` stage pills, `[BETA]` badge, `2px` `:focus-visible` rings, `@media (prefers-reduced-motion: reduce)`, and WCAG AA Light-Mode tokens), `0.00px` right-sidebar tab-switch geometry with accessible `<button>` `Apps ▾` / `Apps ▴` sticky ON/OFF floating companion toggles (`aria-pressed`, off-screen tab auto-hide, `z-index: 45`), proper Obsidian `--layer-modal`/`--layer-notice` overlay stacking (`54` Cart Drawer / `56` `👁️ 1:1` Lightbox), ref-counted multi-window Wayland/Electron right-click menu focus & tab-close dismissal guard, and Capture Cart v2 (`170+`-selector multi-window `body.ao-privacy-veil-active` zero-leak Privacy Veil, reactive ES6 `Proxy` cross-window `[🛒 N]` sync, `⚠️ Unredacted` guard + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` step reorder, breakout-neutralized reports, and fail-closed `8`-way `irb-shield-core.js` egress).
+- **Wave 2 & Step 10 Security, Popout & Capture Cart 2.0 Hardening (`Battery 02`):** Escaped selected text & validated `#rrggbb` hex inside `formatSubcodeChipHtml` (`notetaker-core.js`), routed all 7 `TaxonomyDigestModal` & `PaletteImportModal` callsites through `openModalInHostDoc`, added URL scheme validation (`noopener,noreferrer`), forced floating-bar & TTS `speechSynthesis.cancel()` teardown in `onunload()`, added scoped `.tnt-headword-lg` selector, replaced residual raw `🩺` buttons, wrapped `.aa-cart-redactor-acts` 6-button Capture Cart toolbar cleanly, and synced shared Capture Cart 2.0 & Visual Studio Guide cores (`Public Beta`).
+- **Pre-Launch Hardening, Live `L1` Chronicle Telemetry, 9-Slot Table/Blockquote Sync & Visual Studio Guides (`Battery 01`):** Implemented authoritative coded-highlight `getChronicleLevelReport()`, expanded 2-way Markdown ↔ Zotero HTML sync across all 9 semantic color slots, Markdown tables, nested blockquotes, and `data-obsidian-path` attributes, added Obsidian Store & popout safety hardening, upgraded to the 5-tab `Taxonomy Note-Taker` (`1-CLICK BENCH TOOLS`) & 4-tab `Interactive Taxonomy Digest` Dark/Light SVG Visual Studio Guides, and integrated Privacy Capture Cart 2.0 (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+### Added
+- **Live WCAG 2.1 AA/AAA Contrast Auditor + 4-Tab Interactive Help Guide:** Built-in contrast diagnostics with one-click hue-preserving `Fix Dark` / `Fix Light` and an interactive 4-tab visual help guide (*Contrast Ratios · Colorblindness · How to Fix · Standards*).
+- **Interactive `L0–L5` Research Pipeline Stage Navigator Pill:** Clickable stage pills across dialogs and headers opening the full Aporia Atelier Pipeline Guide with live companion status and 1-click **Guide** / **Open** launchers.
+- **2-Way Obsidian → Zotero Color Paste (`convertObsidianMarkdownToZoteroHtml`):** Byte-identical (`cmp -s`) with Zotero Taxonomy Note-Taker `v1.16.0`, preserving `<mark>`, `[!tnt-1..9]`, and `#subcode` formatting with XSS-safe escaping.
+
+### Fixed
+- Added a stable hover bridge between highlighted text and the floating recolor/re-slot popover so moving the cursor upward never dismisses the bar prematurely.
+- **Performance, Reactive Light Mode & CI:** Cached regex helpers in `notetaker-core.js`, debounced live `<input type="color">` disk writes, cleaned up timers in `onunload()`, made `L1 · CODING` stage pills dynamically theme-reactive (WCAG AA in Dark & Light modes), unified `[APORIA ATELIER]` modal clearance, refreshed GitHub masthead/social-preview branding, and added GitHub Actions CI.
+- **Dual-Shape Batch Recolor & Live Pipeline Cohesion Ribbon (`notetaker-core.js`, `pipeline-guide-core.js`, `pipeline-guide-ui.js`):** `planBatchRecolor` now accepts both `{ text }` and `{ content }` document payloads (`nextText` + `nextContent`), paired with live 9-slot Pipeline Cohesion telemetry.
+
+
+## [1.15.0] - 2026-12-21
+
+- **Sprint 4 & Wave A Branded Dialog Unification:** Upgraded `renderTntModalHeader` and Settings headers to pair the full `Aporia Atelier` pill banner with the Organon-sized (`28×28` button / `24px` vector emblem) clickable top-right corner seal.
+- **Standalone Aporia Fallback:** Clicking any Aporia Atelier emblem opens the Aporia Atelier Command Center when installed, or falls back cleanly to the built-in Taxonomy Note-Taker Quick-Start Guide (`taxonomy-notetaker:taxonomy-quick-start-guide`).
+- **Hierarchical `#subcode` Chips, Edge Rail, Preview-First Batch Recolor & WCAG 2.1 AA Contrast Auditor:** Shared `notetaker-core.js` byte-identical (`cmp -s`) with Zotero Desktop Note-Taker `v1.15.0`.
+
+## 1.14.2 · 2026-12-21
+
+- **Fix Obsidian 1.15+ Blank Settings Tab (`src/main.js`):** Overrode `renderTab()` to invoke `display()` and added `getElementForDefinition(def)` so Obsidian Settings Search jumps cleanly to interactive controls instead of hiding `display()` behind empty declarative rows.
+
+## 1.14.1 · 2026-12-21
+
+- **Clickable Aporia Atelier Emblem:** Wired `appendTntAporiaAtelierMark()` to launch Command Center when Taxonomy Triage is installed.
+
+## 1.13.1 · 2026-12-20
+
+### Changed
+- **Full 7-Plugin Suite Health API (`src/main.js`):** Expanded `getSuiteHealthStatus().companions` to include **`Evidence Loom`**, **`Provenance`** (*Citation Provenance Auditor*), and **`Fleet Sync`** (*Vault Fleet Sync*).
+
+## 1.13.0 · 2026-12-20
+
+### Added
+- **Zotero Desk Layer 0 Integration (`src/main.js`, local iteration):**
+  - Added `getZoteroDeskApi()` (`window.__researcherSuiteRegistry.getPlugin("taxonomy-zotero-sync")` / `app.plugins.plugins["taxonomy-zotero-sync"].api`, `apiVersion >= 1`) and `readZoteroDeskAnnotations()` (Priority 1 inside `resolvePdfAnnotationsForItem()`, ahead of ZotFlow IDB and Zotero Local API fallbacks, with full Group Library `groups/<id>` deep-links).
+  - Updated `openTaxonomyDigest()` to recognize Zotero Desk's `taxonomy-zotero-sync-pdf` and `taxonomy-zotero-sync-note` tabs and `zotero-library` / `zotero-group-id` Literature Note frontmatter.
+  - Updated `getSuiteHealthStatus()` Layer 0 companion pill to display `Zotero Desk` when installed (preserving `id: "bridge"`).
+
+## 1.12.2 · 2026-12-20
+
+### Added
+- **Adaptive 2-Row Compact Floating Palette (`src/main.js`, `styles.css`):** Added **Floating palette layout** setting (`auto` default, `two-row`, `one-row`). In `Auto` mode, narrow panes (`<460px`, e.g., Zotero Note Right Sidebar, narrow splits, and mobile) switch automatically to a compact 2-row card (swatches on Row 1, mode switcher & tools on Row 2) with viewport edge clamping so it never clips off the right edge; wide notes remain the classic 1-row pill.
+
+## 1.12.1 · 2026-12-20
+
+### Added
+- **Zotero Desk Rich Note Editor integration (`src/main.js`):** Enables the floating palette popup, semantic colors, highlights, colored underlines, `Aa` format menu, `Clear`, pronunciation, and `AI Zing` inside `.tzs-note-editor` rich HTML editors exposed with `editor.isZoteroHtmlNote = true`.
+- **Colored underline unwrap support (`src/main.js`):** `stripUnderlineColorOnly()` also recognizes `border-bottom:` styles and `data-tzs-ul-color` attributes used in Zotero Desk rich note editors.
+
 ## 1.12.0 · 2026-12-20
 
 ### Added
-- **Researcher Suite Registry integration (`src/main.js`):** Registers `"taxonomy-notetaker"` (`layer: 1`) on `window.__researcherSuiteRegistry` exposing `getHealth`, `getPalette`, `applyPalette`, and `getActions`.
+- **Aporia Atelier Registry integration (`src/main.js`):** Registers `"taxonomy-notetaker"` (`layer: 1`) on `window.__researcherSuiteRegistry` exposing `getHealth`, `getPalette`, `applyPalette`, and `getActions`.
 - **Multi-line `extractCodedPassages` (`src/main.js`):** Captures `<mark>`, colored `<span>`, and colored `<u>` highlights spanning line breaks in Digest & Visual Summary Card exports without duplicating single-line captures.
 - **Obsidian 1.13+ Settings Search (`src/main.js`):** Added `getSettingDefinitions()` to `TaxonomyNotetakerSettingTab`.
 
@@ -11,7 +67,7 @@
 - **AI-attributed tag unwrap (`src/main.js`):** Broadened `stripTextColorOnly`, `stripHighlightOnly`, and `stripUnderlineColorOnly` (zero regex lookbehinds) to unwrap spans/underlines carrying `data-tnt-ai="1"`, `title`, or `class` attributes without nesting duplicate tags.
 - **Decorative `●` dot guard (`src/main.js`):** `scanTaxonomySpansInText()` skips decorative `<span style="color:...">●</span>` bullets and `<3`-char icons so right-click menus don't falsely offer Highlight Controls.
 - **Bounded `_pronAudioCache` LRU (`src/main.js`):** Caps cached pronunciation blob URLs at 50 entries and calls `URL.revokeObjectURL()` on eviction.
-- **Canonical naming:** Replaced remaining user-facing `"Taxonomy PDF Triage"` labels with **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys) and updated fallback versions to `1.12.0`.
+- **Canonical naming:** Standardized remaining user-facing Layer 2 companion labels to canonical **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys) and updated fallback versions to `1.12.0`.
 
 ## 1.11.2 · 2026-12-19
 - Unified 76×46 Bento SVG branding logo.
@@ -33,12 +89,12 @@
 
 ## 1.10.0 · 2026-12-16
 
-- **Unified Researcher Suite Health Strip & 1-Click Cross-Suite Palette Sync:**
-  - Added a compact passive companion detector header in Settings (`Bridge · Note-Taker · PDF Triage · Constellation`) displaying live version/connection pills, shared BYOK / Local Ollama provider status, and 1-click **`🔄 Sync Palette Across Suite`** pushing your live 9-slot palette directly to `Taxonomy PDF Triage` and `Taxonomy Constellation`.
+- **Unified Aporia Atelier Health Strip & 1-Click Cross-Suite Palette Sync:**
+  - Added a compact passive companion detector header in Settings (`Bridge · Note-Taker · PDF Triage · Constellation`) displaying live version/connection pills, shared BYOK / Local Ollama provider status, and 1-click **`🔄 Sync Palette Across Suite`** pushing your live 9-slot palette directly to `Taxonomy Triage` and `Taxonomy Constellation`.
 - **In-App 60-Second Zero-Download Live Playground (`🧪`) & `? Quick Start` Guide:**
   - Added **`🧪 Try 60-Second Live Playground`** in Settings, `? Quick Start`, and Command Palette (`Taxonomy: 🧪 Launch 60-Second Live Playground`) creating a self-contained CC-BY 4.0 sandbox note (`_Taxonomy_Playground/60-Second Researcher Suite Playground.md`) pre-loaded with 3 short academic paragraphs so new users can test `Alt+1..9`, `✨ Zing`, and `📊 Insert Taxonomy Card` in under 60 seconds with zero downloads.
 - **Atelier Collector Themes Easter Egg (*Epoché!*):**
-  - Rapid 5× click on the **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks the 4 collector **Atelier Visual Book & Mural Themes** (*1890s Blueprint Cyanotype*, *Illuminated Manuscript Parchment*, *Swiss Bauhaus Grid*, and *Obsidian Synthwave*) across the Researcher Suite.
+  - Rapid 5× click on the **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks the 4 collector **Atelier Visual Book & Mural Themes** (*1890s Blueprint Cyanotype*, *Illuminated Manuscript Parchment*, *Swiss Bauhaus Grid*, and *Obsidian Synthwave*) across the Aporia Atelier.
 - **Visual Documentation Upgrade:**
   - Added pure-vector `docs/suite-architecture-onboarding.svg` and end-to-end 60-second onboarding walkthrough to `README.md`.
 
@@ -70,7 +126,7 @@
   - Fixed the editor right-click menu so **`📊 Insert Taxonomy Card`**, **`🔤 Note Font`**, and **`📋 Copy Note for Zotero (Keep Colors)`** always appear even with zero text selected.
 - **Fixed `.tnt-card-popover` Text Bleed & Conditional Zing `🔀 Layer` Chip:**
   - Widened the `📊 Insert Taxonomy Card` popover (`296px`) with clean word wrapping and clipping guard so subtitle text never bleeds past the card border.
-  - Added opt-in **`Permit AI layering over manual highlights`** (`aiPermitLayering`, default `false`) in Settings plus a conditional **`🔀 Layer: Off/On`** toggle chip on the below-selection AI Zing bar whenever your selection contains existing manual highlights (companion `Taxonomy PDF Triage 1.8.3+`).
+  - Added opt-in **`Permit AI layering over manual highlights`** (`aiPermitLayering`, default `false`) in Settings plus a conditional **`🔀 Layer: Off/On`** toggle chip on the below-selection AI Zing bar whenever your selection contains existing manual highlights (companion `Taxonomy Triage 1.8.3+`).
 - **Obsidian Community Plugin Review Hygiene:**
   - Added `CONTRIBUTING.md`, reproducible `package-lock.json`, and an explicit **Network & Privacy Disclosure** table in `README.md`.
 
@@ -96,7 +152,7 @@
 
 ## 1.6.0 — 2026-12-15
 
-- **Frosted-Glass Below-Selection AI Semantic Highlighting ("Zing!") Strip (Passive Bridge to `Taxonomy PDF Triage ≥ 1.8.0`, Zero Hard Dependency):**
+- **Frosted-Glass Below-Selection AI Semantic Highlighting ("Zing!") Strip (Passive Bridge to `Taxonomy Triage ≥ 1.8.0`, Zero Hard Dependency):**
   - Selecting a sentence or paragraph (`≥ 60` chars, configurable) cleanly surfaces a compact, frosted-glass **AI Zing Strip** *below* the selection — leaving your above-selection manual palette completely uncluttered!
   - **Configurable Display Mode:** Choose **Full Zing bar** (1 click to Zing, zero hover required — default), **Compact `✨ AI Zing ▾` pill** (expands on click or hover), or **Off** (right-click & Command Palette only).
   - **4 Styling Recipes + Dual Layered Modes:** Cycle live between **`✨ Layered`** (Highlight + bright matching anchor underline, or 1-click toggle to **`⇄ Cross-Code`** for contrasting secondary-category underlines), **`🖍️ Highlight`**, **`🎨 Text`**, and **`🖊️ Underline`**, plus **`Sparse` / `Balanced` / `Thorough`** density control (preventing rainbow walls of color) and invisible HTML `title="[AI] ..."` hover rationales.
@@ -106,13 +162,13 @@
 ## 1.5.0 — 2026-12-14
 
 - **Shareable Markdown Taxonomy Codebook Export (`.md`):** Added **`📄 Save Codebook (.md)`** and **`📋 Copy Codebook (.md)`** in Settings and the Command Palette (`Taxonomy: 📄 Save Shareable Taxonomy Codebook (.md)`). Exports a clean, human-readable Markdown palette table (with live swatch colors, shortcuts, names, semantic meanings, and visibility status) paired with a collapsible machine-readable `tnt-palette-v1` JSON block for 1-click sharing with colleagues or archiving in research appendices.
-- **Universal Shared Taxonomy Import (`.md` / Methodology Pack / Legend Table / JSON) with Live Preview:** Upgraded `PaletteImportModal` to **`📂 Import Shared Taxonomy (.md / Pack / JSON)…`** with a built-in **`📄 Pick Vault .md Note…`** selector and live parsed-slot preview before overwriting your active palette. Accepts Taxonomy Codebook `.md` notes, Full Research Methodology Packs / Batch Triage Reports from `Taxonomy PDF Triage 1.6.0+`, plain Markdown legend tables (even without JSON), or raw Palette JSON.
+- **Universal Shared Taxonomy Import (`.md` / Methodology Pack / Legend Table / JSON) with Live Preview:** Upgraded `PaletteImportModal` to **`📂 Import Shared Taxonomy (.md / Pack / JSON)…`** with a built-in **`📄 Pick Vault .md Note…`** selector and live parsed-slot preview before overwriting your active palette. Accepts Taxonomy Codebook `.md` notes, Full Research Methodology Packs / Batch Triage Reports from `Taxonomy Triage 1.6.0+`, plain Markdown legend tables (even without JSON), or raw Palette JSON.
 
 ## 1.4.0 — 2026-12-13
 
 - **Per-Color Include/Exclude Checkmarks (`Show` Column for `1..9` + Soft Gray):** Uncheck any color in Settings → *Semantic color palette* to omit it from the floating selection bar, editor right-click submenus (`🎨 Text Color`, `🖍️ Highlight`, `🖊️ Underline`), and *Insert Semantic Palette Legend Table* — ideal for focused 3–4 color workflows. Existing colored passages in notes remain fully recognized in **Taxonomy Digest**, and Palette JSON export/import preserves `enabled` flags (100% backwards-compatible with v1 JSON).
 - **Per-Option Floating Palette Checkmarks (`[A]`, `[🖍]`, `[U̲]`, `Aa`, `🔤`, `🧹`, `🔊`):** Individually show or hide every floating bar mode and tool button. When only 1 mode is checked, the floating bar automatically switches to that sole active mode and hides the segmented mode switcher pill. Redundant separators (`tnt-sep`) are automatically omitted so there are never trailing or double divider lines.
-- **1-Click `🎨 Export as Visual Book` in `TaxonomyDigestModal`:** Hands off filtered Digest passages directly to `Taxonomy PDF Triage` (`1.2.1+`, supporting Excalidraw + Shareable PDF + Bento/Radial/Flow + Zotero linking), or falls back to a built-in zero-dependency Excalidraw Bento `.excalidraw.md` generator using live custom slot colors when `Taxonomy PDF Triage` is not installed.
+- **1-Click `🎨 Export as Visual Book` in `TaxonomyDigestModal`:** Hands off filtered Digest passages directly to `Taxonomy Triage` (`1.2.1+`, supporting Excalidraw + Shareable PDF + Bento/Radial/Flow + Zotero linking), or falls back to a built-in zero-dependency Excalidraw Bento `.excalidraw.md` generator using live custom slot colors when `Taxonomy Triage` is not installed.
 
 ## 1.3.0 — 2026-12-13
 

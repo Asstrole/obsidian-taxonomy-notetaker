@@ -1,13 +1,21 @@
 {
   "name": "obsidian-taxonomy-notetaker",
-  "version": "1.12.0",
-  "description": "Keyboard-first semantic text colors, background highlights, colored underlines, floating Aa formatting menu, and studio audio pronunciation for Obsidian.",
+  "version": "1.16.0",
+  "description": "Keyboard-first semantic text colors, highlights & underlines (Alt+1..9), customizable truncated floating palette, Aa format menu, audio pronunciation, colored visual summary boxes, and 1-click Visual Book export.",
   "main": "main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Asstrole/obsidian-taxonomy-notetaker.git"
+  },
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "pii": "node scripts/pii-gate.mjs"
   },
   "author": "Asstrole",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
 }

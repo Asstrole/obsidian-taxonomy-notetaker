@@ -1,33 +1,31 @@
 # Contributing to Taxonomy Note-Taker for Obsidian
 
-Thank you for your interest in contributing to **Taxonomy Note-Taker for Obsidian**!
+Thank you for contributing to **Taxonomy Note-Taker for Obsidian** (Layer 1 · 9-Slot Semantic Coding of the **Aporia Atelier** Scholarly Research Suite).
 
-## Reporting Issues
+## Reporting Bugs & Feature Suggestions
 
-- Open a GitHub issue with your Obsidian version, theme, OS/platform (Desktop or Mobile), plugin version, and steps to reproduce.
-- Include a short Markdown snippet if reporting a formatting, palette, Digest, or card-rendering edge case.
+- **Recommended (1-Click Scrubbed Diagnostics):** Press **`F4`** (or click the emerald Stethoscope **Suite Doctor** / **`BETA`** header button) inside Obsidian or Zotero to run `$0.00` offline diagnostics, optionally attach `160+`/`110+`-selector privacy-blurred screenshots via **Capture Cart 2.0** (pasted/attached images display an explicit **`⚠️ Unredacted`** badge until scrubbed in 1 click via batch **`✨ Smart Black-out (N)`**), and click **`↗ Open Pre-Filled on GitHub`**. Suite Doctor automatically strips API keys, filesystem paths, emails, library IDs, and note prose.
+- **Manual GitHub Issue:** Include your OS, Obsidian or Zotero version, plugin version, and minimal anonymized steps to reproduce (never paste API keys, real participant names, or private manuscript prose).
 
-## Local Development
-
-The build uses **pure Node.js built-ins** (`esbuild.config.mjs` bundles cleanly without external runtime dependencies, `isDesktopOnly: false`):
+## Local Development & Verification
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-notetaker.git
 cd obsidian-taxonomy-notetaker
+npm ci
 npm run build
 npm test
 ```
 
-## Coding & Obsidian Plugin Guidelines
+## Architecture & Quality Guidelines
 
-- Keep `isDesktopOnly: false` (Desktop & Mobile safe — no Node `fs`, `child_process`, or native binaries).
-- Use Obsidian APIs (`requestUrl`, `vault.create`/`modify`, `workspace.getMostRecentLeaf()`) rather than deprecated `activeLeaf` or raw `innerHTML`.
-- Avoid `!important` and `text-decoration` rules in `styles.css` to keep Obsidian theme compatibility clean.
-- Maintain palette JSON and Markdown Codebook (`tnt-palette-v1`) compatibility with [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker).
-- Ensure `npm run build` and `npm test` pass cleanly before opening a pull request.
+- Keep `src/core/notetaker-core.js` and `src/core/tag-tree-core.js` pure JavaScript and byte-identical (`cmp -s`) across sibling Obsidian and Zotero repositories.
+- Maintain `tnt-palette-v1` Codebook JSON/Markdown compatibility and true-color circular dot (`●`) formatting (zero legacy flower emoji glyphs).
+- Keep `isDesktopOnly: false` (no Node `fs`, `child_process`, or native binaries) and avoid `!important` or `text-decoration` overrides in `styles.css`.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
 1. Fork the repository and create a focused branch from `main`.
-2. Add or update unit tests in `test/notetaker.test.js` for any new helper or settings logic.
-3. Submit a pull request describing the motivation, user-facing changes, and verification performed.
+2. Add or update unit tests using synthetic, zero-PII fixtures for any behavioral change.
+3. Verify all build, test, and privacy checks above pass with zero errors before submitting your pull request.

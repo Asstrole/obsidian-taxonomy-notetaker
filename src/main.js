@@ -14,17 +14,45 @@
  */
 "use strict";
 
-const { Plugin, Notice, PluginSettingTab, Setting, Modal, FuzzySuggestModal, TFile, normalizePath, requestUrl } = require("obsidian");
+const NotetakerCore =
+  typeof __TNT_CORE__ !== "undefined"
+    ? __TNT_CORE__
+    : typeof globalThis !== "undefined" && globalThis.TaxonomyNotetakerCore
+    ? globalThis.TaxonomyNotetakerCore
+    : {};
+
+const { Plugin, Notice, PluginSettingTab, Setting, Modal, FuzzySuggestModal, TFile, normalizePath, requestUrl, setIcon = null } = require("obsidian");
+const {
+  appendPipelineStagePill,
+  appendSuiteDoctorButton,
+  appendBetaBadge,
+  mountGuideQuestionIcon,
+  appendStudyChronicleButton,
+  openModalInHostDoc,
+  copyTextInHostWindow,
+  renderUnifiedHeader,
+  dismissActiveWorkspaceMenu,
+  teardownFloatingSuiteDocks,
+  teardownSuiteWorkspaceHistoryIfEmpty,
+  installSuiteMultiWindowMenuGuard,
+  teardownSuiteMultiWindowMenuGuard,
+  pipeCore,
+} = (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI)
+  ? AporiaPipelineGuideUI
+  : require("./ui/pipeline-guide-ui.js");
 
 const STYLE_ID = "tnt-obsidian-dynamic-style";
 const GFONT_ID = "tnt-obsidian-gfont";
 const ZF_NOTE_VIEW = "zotflow-note-editor-view";
 const ZF_READER_VIEW = "zotflow-zotero-reader-view";
+const TZS_PDF_VIEW = "taxonomy-zotero-sync-pdf";
+const TZS_NOTE_VIEW = "taxonomy-zotero-sync-note";
 const ZF_IDB_NAME = "zotflow-dev";
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-function getTntUiTheme() {
-  return typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+function getTntUiTheme(el) {
+  const doc = (el && el.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  return doc && doc.body && doc.body.classList && doc.body.classList.contains("theme-light")
     ? "light"
     : "dark";
 }
@@ -40,6 +68,70 @@ function appendSafeTntLogoSvg(host, svgMarkup) {
   } catch {
     // Graceful fallback if SVG parsing fails.
   }
+}
+
+function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
+  const isLight = theme === "light";
+  const ring = isLight ? "#4F46E5" : "#6366F1";
+  const spark = isLight ? "#7C3AED" : "#A78BFA";
+  const apex = isLight ? "#6D28D9" : "#8B5CF6";
+  const bar = isLight ? "#5B21B6" : "#7C3AED";
+  const nodeStroke = isLight ? "#DDD6FE" : "#C4B5FD";
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="${size}" height="${size}" role="img" aria-label="Aporia Atelier">`,
+    `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${ring}" stroke-width="1.75" stroke-linecap="round"/>`,
+    `<circle cx="22.3" cy="5.7" r="1.5" fill="${spark}"/>`,
+    `<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="${apex}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>`,
+    `<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="${bar}" stroke-width="1.45" stroke-linecap="round"/>`,
+    `<circle cx="14" cy="15.8" r="1.75" fill="${bar}" stroke="${nodeStroke}" stroke-width="0.9"/>`,
+    `</svg>`,
+  ].join("");
+}
+
+function appendTntAporiaAtelierMark(parent, label, { iconOnly = false, inModal = false } = {}) {
+  if (!parent) return null;
+  const theme = getTntUiTheme();
+  const mark = parent.createSpan({ cls: `tnt-aa-mark${iconOnly ? " is-icon-only" : ""}${inModal ? " is-in-modal" : ""}` });
+  const tipBase = `Aporia Atelier · Scholarly Research Suite — ${label}`;
+  mark.setAttribute("aria-label", tipBase);
+  mark.setAttribute("data-tooltip-position", "top");
+  appendSafeTntLogoSvg(mark, renderAporiaAtelierEmblemSVG(theme, iconOnly ? 18 : 15));
+  if (!iconOnly) mark.createSpan({ cls: "tnt-aa-mark-txt", text: "Aporia Atelier" });
+  const win = parent.ownerDocument && parent.ownerDocument.defaultView;
+  const appRef = (win && win.app) || (typeof window !== "undefined" && window.app) || null;
+  const cmds = appRef && appRef.commands && appRef.commands.commands;
+  const targetCmd = cmds && cmds["taxonomy-pdf-triage:open-command-center"]
+    ? "taxonomy-pdf-triage:open-command-center"
+    : cmds && cmds["taxonomy-notetaker:taxonomy-quick-start-guide"]
+      ? "taxonomy-notetaker:taxonomy-quick-start-guide"
+      : "";
+  const destLabel = targetCmd.indexOf("open-command-center") >= 0 ? "Command Center" : "Quick Start Guide";
+  const go = (ev) => {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (!targetCmd) return;
+    try { appRef.commands.executeCommandById(targetCmd); } catch (_err) {}
+  };
+  if (targetCmd) {
+    mark.classList.add("is-clickable");
+    mark.setAttribute("role", "button");
+    mark.setAttribute("tabindex", "0");
+    mark.setAttribute("aria-label", `${tipBase} · Click to open ${destLabel}`);
+    mark.addEventListener("click", go);
+    mark.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") go(ev);
+    });
+  }
+  if (!iconOnly) {
+    const seal = parent.createEl("button", {
+      type: "button",
+      cls: `tnt-aa-corner-seal${inModal ? " is-in-modal" : ""}`,
+    });
+    seal.setAttribute("aria-label", targetCmd ? `${tipBase} · Click to open ${destLabel}` : tipBase);
+    seal.setAttribute("data-tooltip-position", "top");
+    appendSafeTntLogoSvg(seal, renderAporiaAtelierEmblemSVG(theme, 24));
+    seal.addEventListener("click", go);
+  }
+  return mark;
 }
 
 /**
@@ -90,6 +182,39 @@ function renderNoteTakerLogoBentoSVG(theme = "dark") {
     `</svg>`
   );
   return parts.join("");
+}
+
+function renderTntModalHeader(contentEl, titleText, labelText, opts = {}) {
+  const appRef = opts.app || (contentEl && contentEl.ownerDocument && contentEl.ownerDocument.defaultView && contentEl.ownerDocument.defaultView.app) || (typeof window !== "undefined" && window.app) || null;
+  const uhead = renderUnifiedHeader(contentEl, appRef, {
+    variant: "modal",
+    inModal: true,
+    extraClass: "tnt-aa-modal-head",
+    tone: "notetaker",
+    stageId: "l1",
+    bentoSvg: renderNoteTakerLogoBentoSVG(getTntUiTheme(contentEl)),
+    title: titleText,
+    titleTag: "h3",
+  });
+  const cluster = uhead.rightEl;
+  if (opts.showChroniclePill && typeof appendStudyChronicleButton === "function") {
+    appendStudyChronicleButton(cluster, appRef, "L1", { compact: true });
+  }
+  if (typeof appendBetaBadge === "function") {
+    appendBetaBadge(cluster, appRef, {
+      sourcePluginId: "taxonomy-notetaker",
+      sourcePluginName: labelText || titleText,
+    });
+  }
+  if (typeof appendSuiteDoctorButton === "function") {
+    appendSuiteDoctorButton(cluster, appRef, {
+      compact: true,
+      sourcePluginId: "taxonomy-notetaker",
+      sourcePluginName: labelText || titleText,
+    });
+  }
+  appendTntAporiaAtelierMark(cluster, labelText || titleText, { iconOnly: true, inModal: true });
+  return uhead.rootEl;
 }
 
 function setObsTip(el, text, pos = "top") {
@@ -245,7 +370,7 @@ const DEFAULT_SETTINGS = {
   softProseBoldColor: "#D0D4DC",
   noteFontFamily: "",
   noteFontSize: 0,
-  googleFontsFallback: true,
+  googleFontsFallback: false,
   perNoteFonts: {},
 
   // Editable 9-slot palette + soft gray slot + named multi-profile presets
@@ -264,6 +389,9 @@ const DEFAULT_SETTINGS = {
 
   // Floating bar & controls
   showFloatingBar: true,
+  floatingBarLayout: "auto", // "auto" | "two-row" | "one-row"
+  paletteDockMode: "floating", // "floating" | "rail-left" | "rail-right"
+  railCollapsed: false,
   floatingBarMinChars: 2,
   ctrlShiftClickPalette: true,
   floatingBarMode: "text", // "text" | "highlight" | "underline"
@@ -273,6 +401,9 @@ const DEFAULT_SETTINGS = {
   showDigits: true,
   showFormatMenu: true,
   showHeadwordButton: true,
+  showSubcodeButton: true,
+  subcodeOutputMode: "tag", // "tag" | "chip"
+  recentSubcodes: [],
   showClearButton: true,
   showCardButton: true,
   headwordColor: "#2EA8E5",
@@ -302,8 +433,9 @@ function getEnabledModesFromSettings(settings) {
   return modes;
 }
 
-function computeFloatingBarLayout(settings) {
+function computeFloatingBarLayout(settings, opts = {}) {
   const s = settings || DEFAULT_SETTINGS;
+  const { viewportWidth = null } = opts || {};
   const enabledModes = getEnabledModesFromSettings(s);
   const rawMode = s.floatingBarMode === "highlight" || s.floatingBarMode === "underline" ? s.floatingBarMode : "text";
   const effectiveMode = enabledModes.length === 0 ? null : enabledModes.includes(rawMode) ? rawMode : enabledModes[0];
@@ -315,12 +447,21 @@ function computeFloatingBarLayout(settings) {
   const tools = [];
   if (s.showFormatMenu !== false) tools.push("format");
   if (s.showHeadwordButton !== false) tools.push("headword");
+  if (s.showSubcodeButton !== false) tools.push("subcode");
   if (s.showClearButton !== false) tools.push("clear");
   if (s.showCardButton !== false) tools.push("card");
   if (s.showPronounce !== false) tools.push("pronounce");
 
-  const hasLeftContent = showModeSwitcher || visibleSlots.length > 0 || showSoftSwatch;
+  const hasSwatches = visibleSlots.length > 0 || showSoftSwatch;
+  const hasControls = showModeSwitcher || tools.length > 0;
+  const hasLeftContent = showModeSwitcher || hasSwatches;
   const showToolsSep = tools.length > 0 && hasLeftContent;
+  const showRow2Sep = showModeSwitcher && tools.length > 0;
+  const layoutPref = s.floatingBarLayout === "two-row" || s.floatingBarLayout === "one-row" ? s.floatingBarLayout : "auto";
+  const twoRow =
+    hasSwatches &&
+    hasControls &&
+    (layoutPref === "two-row" || (layoutPref === "auto" && Number.isFinite(viewportWidth) && viewportWidth < 460));
   const isEmpty = !hasLeftContent && tools.length === 0;
 
   return {
@@ -332,6 +473,8 @@ function computeFloatingBarLayout(settings) {
     showSoftSep,
     tools,
     showToolsSep,
+    showRow2Sep,
+    twoRow,
     isEmpty,
   };
 }
@@ -1253,7 +1396,9 @@ function stripUnderlineColorOnly(s) {
     prev = cur;
     cur = cur.replace(/<u\b([^>]*)>([\s\S]*?)<\/u>/gi, (full, attrs, inner) => {
       const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
-      if (!sm || !/text-decoration-color\s*:/i.test(sm[1])) return full;
+      const hasUlStyle = sm && /(?:text-decoration-color|border-bottom)\s*:/i.test(sm[1]);
+      const hasUlData = /\bdata-tzs-ul-color\s*=/i.test(attrs || "");
+      if (!hasUlStyle && !hasUlData) return full;
       return inner;
     });
   }
@@ -1875,7 +2020,8 @@ class TaxonomyDigestModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("tnt-digest-modal");
-    contentEl.createEl("h3", { text: `Taxonomy Digest — ${this.noteTitle}` });
+    contentEl.addClass("tnt-aa-modal");
+    renderTntModalHeader(contentEl, `Taxonomy Digest — ${this.noteTitle}`, "Taxonomy Digest");
 
     if (!this.noteItems.length && !this.pdfItems.length) {
       contentEl.createEl("p", {
@@ -2014,9 +2160,13 @@ class TaxonomyDigestModal extends Modal {
           if (typeof this.editor.focus === "function") this.editor.focus();
         } catch (_) {}
       } else if (it.linkUrl) {
-        try {
-          window.open(it.linkUrl);
-        } catch (_) {}
+        const safeHref = String(it.linkUrl || "").trim();
+        if (/^(?:https?:\/\/|zotero:\/\/|obsidian:\/\/)/i.test(safeHref)) {
+          try {
+            const w = this.contentEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+            if (w && typeof w.open === "function") w.open(safeHref, "_blank", "noopener,noreferrer");
+          } catch (_) {}
+        }
       }
       this.close();
     };
@@ -2106,12 +2256,8 @@ class TaxonomyDigestModal extends Modal {
       const filtered = getFiltered();
       if (!filtered.length) return;
       const md = formatDigestMarkdown(filtered, "boxes", slots, softSlot);
-      try {
-        await navigator.clipboard.writeText(md);
-        new Notice(`Copied ${filtered.length} passage(s) as Colored Summary Boxes.`);
-      } catch (e) {
-        new Notice(`Clipboard error: ${e.message || e}`);
-      }
+      const copied = await copyTextInHostWindow(copyBoxesBtn, md);
+      new Notice(copied ? `Copied ${filtered.length} passage(s) as Colored Summary Boxes.` : "Clipboard unavailable.");
     });
 
     const copyBtn = footer.createEl("button", { text: "Copy Grouped Markdown" });
@@ -2119,12 +2265,8 @@ class TaxonomyDigestModal extends Modal {
       const filtered = getFiltered();
       if (!filtered.length) return;
       const md = formatDigestMarkdown(filtered, "markdown", slots, softSlot);
-      try {
-        await navigator.clipboard.writeText(md);
-        new Notice(`Copied ${filtered.length} coded passage(s) as grouped Markdown.`);
-      } catch (e) {
-        new Notice(`Clipboard error: ${e.message || e}`);
-      }
+      const copied = await copyTextInHostWindow(copyBtn, md);
+      new Notice(copied ? `Copied ${filtered.length} coded passage(s) as grouped Markdown.` : "Clipboard unavailable.");
     });
 
     const vbBtn = footer.createEl("button", { text: "🎨 Export as Visual Book" });
@@ -2145,9 +2287,10 @@ class TaxonomyDigestModal extends Modal {
 
     // Keyboard-only digest navigation: j/k navigate, 1..9 toggle slot, 0 reset all, Enter jump, c copy quote+link
     this._onDigestKeyDown = (ev) => {
+      const activeEl = (this.modalEl?.ownerDocument || document).activeElement;
       const inInput =
-        document.activeElement &&
-        (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+        activeEl &&
+        (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA");
       if (inInput) {
         if (ev.key === "ArrowDown" || (ev.key === "Enter" && this._currentFiltered.length)) {
           ev.preventDefault();
@@ -2170,7 +2313,9 @@ class TaxonomyDigestModal extends Modal {
         ev.preventDefault();
         const it = this._currentFiltered[this.focusedIdx];
         const quote = `"${it.text}"${formatLinkSuffix(it)}`;
-        navigator.clipboard?.writeText?.(quote).then(() => new Notice("Copied quote + link.")).catch(() => {});
+        void copyTextInHostWindow(this.modalEl || this.contentEl, quote).then((ok) => {
+          if (ok) new Notice("Copied quote + link.");
+        });
       } else if (ev.key === "/") {
         ev.preventDefault();
         searchInp.focus();
@@ -2410,7 +2555,8 @@ class PaletteImportModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: "📂 Import Shared Taxonomy (.md / Pack / JSON)" });
+    contentEl.addClass("tnt-aa-modal");
+    renderTntModalHeader(contentEl, "Import Shared Taxonomy (.md / Pack / JSON)", "Import Shared Taxonomy");
     contentEl.createEl("p", {
       cls: "tnt-modal-desc",
       text: "Import a Taxonomy Codebook (.md), Full Research Methodology Pack (.md), Batch Triage Report, plain Markdown Legend Table, or Palette JSON. Preview updates live before applying.",
@@ -2464,10 +2610,13 @@ class PaletteImportModal extends Modal {
           const sb = /codebook|taxonomy|methodology|palette|triage report/i.test(b.basename) ? 0 : 1;
           return sa - sb || a.path.localeCompare(b.path);
         });
-      new CodebookNotePickerModal(this.app, files, async (file) => {
-        ta.value = await this.app.vault.cachedRead(file);
-        updatePreview();
-      }).open();
+      openModalInHostDoc(
+        new CodebookNotePickerModal(this.app, files, async (file) => {
+          ta.value = await this.app.vault.cachedRead(file);
+          updatePreview();
+        }),
+        pickBtn
+      );
     });
 
     ta.addEventListener("input", updatePreview);
@@ -2491,54 +2640,311 @@ class PaletteImportModal extends Modal {
   }
 }
 
+function renderNoteTakerQuickGuideDiagramSVG(theme = "dark", slots = []) {
+  const isLight = theme === "light";
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const card = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const titleFill = isLight ? "#0f172a" : "#f8fafc";
+  const subFill = isLight ? "#475569" : "#94a3b8";
+  const arrowFill = isLight ? "#64748b" : "#64748b";
+  const chipBg = isLight ? "#ede9fe" : "#241944";
+  const chipBorder = isLight ? "#8b5cf6" : "#a78bfa";
+  const chipText = isLight ? "#5b21b6" : "#ddd6fe";
+  const syncBg = isLight ? "#ecfdf5" : "#0d2720";
+  const syncBorder = isLight ? "#059669" : "#34d399";
+  const syncText = isLight ? "#065f46" : "#6ee7b7";
+  const fallbackHexes = ["#FFD400", "#F19837", "#FF6666", "#5FB236", "#2EA8E5", "#A28AE5", "#E56EEE", "#AAAAAA", "#FFFFFF"];
+  const dots = [];
+  for (let i = 0; i < 9; i++) {
+    const sl = slots[i];
+    const hex = validHex(sl && sl.hex, fallbackHexes[i]);
+    const cx = 32 + i * 18;
+    const strokeCol = isNearWhiteHex(hex) ? (isLight ? "#64748b" : "#94a3b8") : hex;
+    dots.push(`<circle cx="${cx}" cy="92" r="5.5" fill="${hex}" stroke="${strokeCol}" stroke-width="1"/>`);
+  }
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 132" width="100%" height="132" role="img" aria-label="Taxonomy Note-Taker 9-Slot, Subcode, and Sync Zone Architecture">`,
+    `<rect x="2" y="2" width="676" height="128" rx="10" fill="${bg}" stroke="${stroke}"/>`,
+    // Card 1: 9-Slot Semantic Palette
+    `<rect x="16" y="16" width="190" height="100" rx="8" fill="${card}" stroke="#f59e0b"/>`,
+    `<text x="28" y="37" fill="#d97706" font-size="10" font-weight="700" font-family="ui-monospace, monospace">1 · 9-SLOT PALETTE (L1)</text>`,
+    `<text x="28" y="59" fill="${titleFill}" font-size="12.5" font-weight="700" font-family="Inter, system-ui, sans-serif">Floating Bar &amp; Edge Rail</text>`,
+    `<text x="28" y="75" fill="${subFill}" font-size="10" font-family="Inter, system-ui, sans-serif">Alt+1..9 · Text / Mark / Underline</text>`,
+    ...dots,
+    // Arrow 1 -> 2
+    `<path d="M 210 66 L 222 66 M 218 62 L 223 66 L 218 70" fill="none" stroke="${arrowFill}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    // Card 2: Inductive #subcodes (widened to 228px with 204px centered chip so 29-char subcode never clips)
+    `<rect x="226" y="16" width="228" height="100" rx="8" fill="${card}" stroke="#8b5cf6"/>`,
+    `<text x="238" y="37" fill="#8b5cf6" font-size="10" font-weight="700" font-family="ui-monospace, monospace">2 · INDUCTIVE #SUBCODES</text>`,
+    `<text x="238" y="59" fill="${titleFill}" font-size="12.5" font-weight="700" font-family="Inter, system-ui, sans-serif">6-Level Hierarchy &amp; Zing</text>`,
+    `<text x="238" y="75" fill="${subFill}" font-size="10" font-family="Inter, system-ui, sans-serif">Feeds Qualitative Studio &amp; Graph</text>`,
+    `<rect x="238" y="84" width="204" height="20" rx="10" fill="${chipBg}" stroke="${chipBorder}" stroke-width="0.9"/>`,
+    `<text x="340" y="97.5" text-anchor="middle" fill="${chipText}" font-size="9.2" font-weight="600" font-family="ui-monospace, monospace">#theory/authenticity/adjuvant</text>`,
+    // Arrow 2 -> 3
+    `<path d="M 458 66 L 470 66 M 466 62 L 471 66 L 466 70" fill="none" stroke="${arrowFill}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+    // Card 3: Surgical Sync Zones & Chronicle L1
+    `<rect x="474" y="16" width="190" height="100" rx="8" fill="${card}" stroke="#10b981"/>`,
+    `<text x="486" y="37" fill="#059669" font-size="10" font-weight="700" font-family="ui-monospace, monospace">3 · SYNC ZONES &amp; CHRONICLE</text>`,
+    `<text x="486" y="59" fill="${titleFill}" font-size="12.5" font-weight="700" font-family="Inter, system-ui, sans-serif">Surgical Anti-Overwrite</text>`,
+    `<text x="486" y="75" fill="${subFill}" font-size="10" font-family="Inter, system-ui, sans-serif">Prose &amp; ^block-ids stay untouched</text>`,
+    `<rect x="486" y="84" width="166" height="20" rx="5" fill="${syncBg}" stroke="${syncBorder}" stroke-width="0.9"/>`,
+    `<text x="569" y="97.5" text-anchor="middle" fill="${syncText}" font-size="8.8" font-weight="600" font-family="ui-monospace, monospace">&lt;!-- TNT_SYNC_START/END --&gt;</text>`,
+    `</svg>`,
+  ].join("");
+}
+
 class TaxonomyQuickStartModal extends Modal {
-  constructor(app, plugin) {
+  constructor(app, plugin, sourceEl = null, initialTab = "bench") {
     super(app);
     this.plugin = plugin;
+    this.sourceEl = sourceEl || null;
+    this.activeTab = initialTab || "bench";
+  }
+
+  open() {
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openStudioGuideModal === "function") {
+      const dockModeLabel = () => {
+        const cur = NotetakerCore.normalizeDockMode ? NotetakerCore.normalizeDockMode(this.plugin?.settings?.paletteDockMode) : "floating";
+        if (cur === "rail-left") return "⫥ Edge Rail: Left (Cycle)";
+        if (cur === "rail-right") return "⊡ Edge Rail: Right (Cycle)";
+        return "Floating 9-Slot Bar (Cycle)";
+      };
+      return AporiaPipelineGuideUI.openStudioGuideModal(this.app, "taxonomy-notetaker", {
+        initialTab: this.activeTab,
+        sourceEl: this.sourceEl,
+        modalClass: "tnt-qs-modal-shell",
+        renderTopStrip: (host, ctx) => {
+          const track = host.createDiv({ cls: "aa-edge-track is-violet" });
+          const dockBtn = track.createEl("button", { type: "button", cls: "aa-pipe-mini-btn", text: dockModeLabel() });
+          dockBtn.addEventListener("click", async () => {
+            if (this.plugin && typeof this.plugin.cyclePaletteDockMode === "function") {
+              await this.plugin.cyclePaletteDockMode();
+              dockBtn.textContent = dockModeLabel();
+            }
+          });
+          const subBtn = track.createEl("button", { type: "button", cls: "aa-pipe-mini-btn", text: "#subcode Picker" });
+          subBtn.addEventListener("click", () => {
+            ctx.close();
+            this.plugin?.openSubcodePickerModal?.(null, this.sourceEl || subBtn);
+          });
+          const wcagBtn = track.createEl("button", { type: "button", cls: "aa-pipe-mini-btn", text: "WCAG Contrast Audit" });
+          wcagBtn.addEventListener("click", () => {
+            ctx.close();
+            this.plugin?.openContrastAuditModal?.(null, this.sourceEl || wcagBtn);
+          });
+          const recBtn = track.createEl("button", { type: "button", cls: "aa-pipe-mini-btn", text: "Batch Recolor" });
+          recBtn.addEventListener("click", () => {
+            ctx.close();
+            this.plugin?.openBatchRecolorModal?.(this.sourceEl || recBtn);
+          });
+          track.createSpan({ cls: "aa-edge-track-kicker", text: "1-CLICK BENCH TOOLS" });
+        },
+        actions: [
+          {
+            label: "🧪 60s Live Playground",
+            accent: true,
+            closeOnClick: true,
+            onClick: () => { void this.plugin?.launchLivePlayground?.(); },
+          },
+        ],
+      });
+    }
+    return super.open();
   }
 
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: "? Quick Start — Researcher Suite in 60 Seconds" });
-    contentEl.createEl("p", {
-      cls: "tnt-modal-desc",
-      text: "Zero configuration or external downloads required. Try every feature interactively inside a temporary CC-BY 4.0 sandbox note:",
+    contentEl.addClass("tnt-aa-modal", "tnt-qs-modal");
+    this.modalEl?.addClass?.("tnt-qs-modal-shell");
+    renderTntModalHeader(contentEl, "Taxonomy Note-Taker — 60-Second Interactive Guide", "Quick Start Guide", {
+      app: this.app,
+      showChroniclePill: true,
     });
 
-    const steps = [
-      {
-        kicker: "1. Instant Semantic Coding (Alt+1..9)",
-        body: "Select any phrase or sentence in a note to surface the floating 3-mode palette (Text Color · Highlight · Colored Underline), or press Alt+1..9 directly.",
-      },
-      {
-        kicker: "2. Verbatim AI Semantic Zing (✨ Zing)",
-        body: "Select any 60+ character paragraph when Taxonomy Triage is active to surface the frosted-glass ✨ Zing strip below your selection with 4 layered recipes.",
-      },
-      {
-        kicker: "3. Visual Summary Cards & Offline Visual Books (Zero AI)",
-        body: "Click 📊 on the floating palette (or run Build Offline Visual Book) to compile coded passages into compact SVG Summary Cards, Markdown callouts, or full Visual Books.",
-      },
-      {
-        kicker: "4. Collector Easter Egg (Epoché!)",
-        body: "Press Alt+Shift+E or rapid-click the ✨ sparkle icon 5× to shimmer-unlock all 4 museum-grade Atelier Visual Book Themes across the Researcher Suite.",
-      },
-    ];
+    // Instant 1-Click Quick Tools Launcher Bar (always accessible from Left-Ribbon or Suite Dock)
+    const quickBar = contentEl.createDiv({ cls: "tnt-qs-launcher-strip" });
+    const dockModeLabel = () => {
+      const cur = NotetakerCore.normalizeDockMode ? NotetakerCore.normalizeDockMode(this.plugin?.settings?.paletteDockMode) : "floating";
+      if (cur === "rail-left") return "⫥ Edge Rail: Left (Cycle)";
+      if (cur === "rail-right") return "⊡ Edge Rail: Right (Cycle)";
+      return "🎨 Floating 9-Slot Bar (Dock)";
+    };
+    const dockToggleBtn = quickBar.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: dockModeLabel() });
+    setObsTip(dockToggleBtn, "Cycle 9-slot palette between Floating Bar, Left Edge Rail, and Right Edge Rail");
+    dockToggleBtn.addEventListener("click", async () => {
+      if (this.plugin && typeof this.plugin.cyclePaletteDockMode === "function") {
+        await this.plugin.cyclePaletteDockMode();
+        dockToggleBtn.textContent = dockModeLabel();
+      }
+    });
 
-    for (const st of steps) {
-      const box = contentEl.createDiv({ cls: "tnt-qs-step" });
-      box.createDiv({ cls: "tnt-qs-kicker", text: st.kicker });
-      box.createDiv({ text: st.body });
-    }
+    const subPickerBtn = quickBar.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: "# #subcode Picker" });
+    setObsTip(subPickerBtn, "Open Hierarchical #subcode Chip Picker for inductive coding");
+    subPickerBtn.addEventListener("click", () => {
+      const anchor = this.sourceEl || subPickerBtn;
+      this.close();
+      this.plugin?.openSubcodePickerModal?.(null, anchor);
+    });
+
+    const wcagBtn = quickBar.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: "◐ WCAG Contrast Audit" });
+    setObsTip(wcagBtn, "Audit Dark & Light WCAG 2.1 AA/AAA ratios with 1-click hue-preserving fixes");
+    wcagBtn.addEventListener("click", () => {
+      const anchor = this.sourceEl || wcagBtn;
+      this.close();
+      this.plugin?.openContrastAuditModal?.(null, anchor);
+    });
+
+    const recolorBtn = quickBar.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: "🔄 Batch Recolor" });
+    setObsTip(recolorBtn, "Migrate or strip highlight colors across a note, folder, or vault with dry-run preview");
+    recolorBtn.addEventListener("click", () => {
+      const anchor = this.sourceEl || recolorBtn;
+      this.close();
+      this.plugin?.openBatchRecolorModal?.(anchor);
+    });
+
+    const playQuickBtn = quickBar.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: "🧪 60s Playground" });
+    setObsTip(playQuickBtn, "Open the interactive CC-BY 4.0 sandbox note");
+    playQuickBtn.addEventListener("click", async () => {
+      this.close();
+      await this.plugin?.launchLivePlayground?.();
+    });
+
+    const tabs = [
+      { id: "anatomy", label: "1. Visual Anatomy" },
+      { id: "recipes", label: "2. Run-Now Recipes" },
+      { id: "shortcuts", label: "3. Shortcuts & Sync Zones" },
+    ];
+    const tabBar = contentEl.createDiv({ cls: "tnt-qs-tabs" });
+    const stage = contentEl.createDiv({ cls: "tnt-qs-stage" });
+
+    const renderBody = () => {
+      stage.empty();
+      const theme = getTntUiTheme(contentEl);
+      if (this.activeTab === "anatomy") {
+        const svgBox = stage.createDiv({ cls: "tnt-qs-svg-host" });
+        const slots = typeof this.plugin?.getVisibleSlots === "function" ? this.plugin.getVisibleSlots() : DEFAULT_SLOTS;
+        appendSafeTntLogoSvg(svgBox, renderNoteTakerQuickGuideDiagramSVG(theme, slots));
+        stage.createEl("p", {
+          cls: "tnt-modal-desc",
+          text: "Layer 1 (Close Reading & Semantic Coding) turns every Markdown note and Zotero Literature Note into a keyboard-first coding bench. Macro 9-slot highlights (Alt+1..9) pair with 6-level #subcode chips inside surgical sync zones and flow downstream into Qualitative Studio (L1.5), Taxonomy Triage (L2), Constellation (L3), and Study Chronicle.",
+        });
+      } else if (this.activeTab === "recipes") {
+        const grid = stage.createDiv({ cls: "tnt-qs-grid" });
+        const cards = [
+          {
+            step: "1 · Floating Palette & Vertical Edge Rail",
+            title: "Alt+1..9 · Text / Highlight / Underline · Marathon Rail",
+            desc: "Select any phrase to reveal the floating 3-mode palette, press Alt+1..9 directly, or dock a collapsible Left/Right Vertical Edge Rail during long reading sessions.",
+            btnLabel: "Toggle Floating / Edge Bar",
+            run: async (btn) => {
+              await this.plugin?.cyclePaletteDockMode?.();
+              dockToggleBtn.textContent = dockModeLabel();
+              btn.textContent = dockModeLabel();
+            },
+          },
+          {
+            step: "2 · Inductive Hierarchical #subcode Chips",
+            title: "6-Level Code Hierarchy (#theory/authenticity/adjuvant)",
+            desc: "Click # on the palette/rail to pair macro color slots with nested #subcode chips that auto-index inside Qualitative Studio (L1.5) and Constellation (L3).",
+            btnLabel: "Open #subcode Picker",
+            run: (btn) => {
+              const anchor = this.sourceEl || btn;
+              this.close();
+              this.plugin?.openSubcodePickerModal?.(null, anchor);
+            },
+          },
+          {
+            step: "3 · Live WCAG 2.1 AA/AAA Contrast Auditor",
+            title: "Dark & Light Theme Ratios · 1-Click Auto-Fix + Undo",
+            desc: "Inspect live contrast ratios across Text, Highlight, and Underline modes on both Dark and Light canvases with hue-preserving 1-click AA/AAA adjustments.",
+            btnLabel: "Run WCAG Contrast Audit",
+            run: (btn) => {
+              const anchor = this.sourceEl || btn;
+              this.close();
+              this.plugin?.openContrastAuditModal?.(null, anchor);
+            },
+          },
+          {
+            step: "4 · Safe Batch Recolor & 60-Second Sandbox",
+            title: "Mandatory Dry-Run Preview · Zero-Config CC-BY Playground",
+            desc: "Migrate or strip legacy highlight colors across a note, folder, or vault (skipping YAML and code fences), or practice every tool in the CC-BY 4.0 Playground.",
+            btnLabel: "Open Batch Recolor",
+            run: (btn) => {
+              const anchor = this.sourceEl || btn;
+              this.close();
+              this.plugin?.openBatchRecolorModal?.(anchor);
+            },
+          },
+        ];
+        for (const c of cards) {
+          const card = grid.createDiv({ cls: "tnt-qs-step tnt-qs-recipe-card" });
+          card.createDiv({ cls: "tnt-qs-kicker", text: c.step });
+          card.createEl("strong", { cls: "tnt-qs-card-title", text: c.title });
+          card.createDiv({ cls: "setting-item-description", text: c.desc });
+          const act = card.createDiv({ cls: "tnt-qs-card-act" });
+          const b = act.createEl("button", { type: "button", cls: "tnt-qs-tool-btn", text: c.btnLabel });
+          b.addEventListener("click", () => c.run(b));
+        }
+      } else {
+        const grid = stage.createDiv({ cls: "tnt-qs-grid" });
+        const refs = [
+          [
+            "Keyboard Coding Shortcuts (Alt+1..9 & Alt+0)",
+            "Alt+1..9 apply slot 1–9 · Alt+M cycle Text / Highlight / Underline · Alt+P summon palette at cursor · Alt+R repeat last style · Alt+Shift+R sticky format painter · Alt+0 clear inline color, highlight, and underline.",
+          ],
+          [
+            "Surgical Anti-Overwrite Sync Zones",
+            "Zotero Desk (L0) updates annotations strictly inside <!-- TNT_SYNC_START --> ... <!-- TNT_SYNC_END -->. Your analytical prose, ^block-ids, and Summary Cards outside those markers are never overwritten on re-sync.",
+          ],
+          [
+            "📜 Study Chronicle (L1) Live Telemetry",
+            "Study Chronicle L1 records real coded-highlight and coded-note counts (excluding _Study_Chronicles/, _Aporia_Atelier/, _Templates/, and .excalidraw.md) plus your active color slots without volatile vault-wide note counts.",
+          ],
+          [
+            "Visual Cards, ✨ Zing & Atelier Collector Themes",
+            "Click 📊 on the palette for zero-AI SVG Summary Cards or [!tnt-1..9] Markdown callouts; select 60+ chars for ✨ Zing when Taxonomy Triage is active; press Alt+Shift+E (or 5× ✨) to unlock the 4 Atelier themes.",
+          ],
+        ];
+        for (const [k, body] of refs) {
+          const card = grid.createDiv({ cls: "tnt-qs-step" });
+          card.createDiv({ cls: "tnt-qs-kicker", text: k });
+          card.createDiv({ cls: "setting-item-description", text: body });
+        }
+      }
+    };
+
+    const drawTabs = () => {
+      tabBar.empty();
+      for (const t of tabs) {
+        const b = tabBar.createEl("button", {
+          type: "button",
+          cls: `tnt-qs-tab-btn${this.activeTab === t.id ? " is-active" : ""}`,
+          text: t.label,
+        });
+        b.addEventListener("click", () => {
+          this.activeTab = t.id;
+          drawTabs();
+          renderBody();
+        });
+      }
+    };
+    drawTabs();
+    renderBody();
 
     const actions = contentEl.createDiv({ cls: "tnt-modal-actions" });
-    const closeBtn = actions.createEl("button", { text: "Close" });
-    closeBtn.addEventListener("click", () => this.close());
-    const tryBtn = actions.createEl("button", { text: "🧪 Try 60-Second Live Playground", cls: "mod-cta" });
+    const clearBtn = actions.createEl("button", { type: "button", text: "Clear Playground" });
+    clearBtn.addEventListener("click", async () => {
+      await this.plugin?.clearLivePlayground?.();
+    });
+    const tryBtn = actions.createEl("button", { type: "button", text: "🧪 Try 60-Second Live Playground" });
     tryBtn.addEventListener("click", async () => {
       this.close();
-      await this.plugin.launchLivePlayground();
+      await this.plugin?.launchLivePlayground?.();
     });
+    const okBtn = actions.createEl("button", { type: "button", text: "Got it", cls: "mod-cta" });
+    okBtn.addEventListener("click", () => this.close());
   }
 
   onClose() {
@@ -2556,25 +2962,56 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass("tnt-settings-root");
+    const tagSetting = (setting, id) => {
+      if (setting && setting.settingEl && id) setting.settingEl.dataset.settingId = id;
+      return setting;
+    };
 
-    const settingsBrand = containerEl.createDiv({ cls: "tnt-settings-brand" });
-    const logoHost = settingsBrand.createDiv({ cls: "tnt-logo-graphic" });
-    appendSafeTntLogoSvg(logoHost, renderNoteTakerLogoBentoSVG(getTntUiTheme()));
-    settingsBrand.createEl("h2", { text: "Taxonomy Note-Taker" });
+    const uhead = renderUnifiedHeader(containerEl, this.app, {
+      variant: "modal",
+      extraClass: "tnt-settings-brand",
+      tone: "notetaker",
+      stageId: "l1",
+      bentoSvg: renderNoteTakerLogoBentoSVG(getTntUiTheme(containerEl)),
+      title: "Taxonomy Note-Taker",
+      subtitle: "Keyboard-first 9-slot semantic color taxonomy, #subcode chips & WCAG 2.1 contrast auditor.",
+    });
+    const mastCluster = uhead.rightEl;
+    if (typeof appendBetaBadge === "function") {
+      appendBetaBadge(mastCluster, this.app, {
+        sourcePluginId: "taxonomy-notetaker",
+        sourcePluginName: "Taxonomy Note-Taker Settings",
+      });
+    }
+    if (typeof appendSuiteDoctorButton === "function") {
+      appendSuiteDoctorButton(mastCluster, this.app, {
+        compact: true,
+        sourcePluginId: "taxonomy-notetaker",
+        sourcePluginName: "Taxonomy Note-Taker Settings",
+      });
+    }
+    const mastGuideBtn = mastCluster.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+    mastGuideBtn.setAttribute("aria-label", "Open 60-Second Taxonomy Note-Taker Interactive Guide");
+    mountGuideQuestionIcon(mastGuideBtn, 13);
+    setObsTip(mastGuideBtn, "Open 60-Second Taxonomy Note-Taker Interactive Guide");
+    mastGuideBtn.addEventListener("click", () => {
+      this.plugin.openQuickStartModal(mastGuideBtn);
+    });
+    appendTntAporiaAtelierMark(mastCluster, "Taxonomy Note-Taker", { iconOnly: true });
 
-    // ── 0. Unified Researcher Suite Control Strip & 60-Second Playground ────
+    // ── 0. Unified Aporia Atelier Control Strip & 60-Second Playground ──────
     const suite = this.plugin.getSuiteHealthStatus();
     const strip = containerEl.createDiv({ cls: "tnt-suite-strip" });
     const topRow = strip.createDiv({ cls: "tnt-suite-strip-top" });
     const titleWrap = topRow.createDiv({ cls: "tnt-suite-title" });
     const sparkle = titleWrap.createSpan({ cls: "tnt-sparkle-glyph", text: "✨" });
-    setObsTip(sparkle, "Researcher Suite Health (Tip: rapid-click 5× or press Alt+Shift+E for a scholarly surprise)");
+    setObsTip(sparkle, "Aporia Atelier Suite Health (Tip: rapid-click 5× or run the Epoché command for a scholarly surprise)");
     sparkle.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       this.plugin.recordSparkleClick(strip, () => this.display());
     });
-    titleWrap.createSpan({ text: "Researcher Suite Health & Onboarding" });
+    titleWrap.createSpan({ text: "Aporia Atelier Suite Health & Onboarding" });
 
     const badges = topRow.createDiv({ cls: "tnt-suite-badges" });
     for (const item of suite.companions) {
@@ -2593,14 +3030,28 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
 
     const actRow = strip.createDiv({ cls: "tnt-suite-actions" });
     const playBtn = actRow.createEl("button", { text: "🧪 Try 60-Second Live Playground", cls: "mod-cta" });
-    setObsTip(playBtn, "Create and open an interactive CC-BY 4.0 sample note with 3 short paragraphs to test Alt+1..9, ✨ Zing, Summary Cards, and Visual Books immediately");
+    setObsTip(playBtn, "Create and open an interactive CC-BY 4.0 sample note with 3 short paragraphs to test semantic coding, ✨ Zing, Summary Cards, and Visual Books immediately");
     playBtn.addEventListener("click", async () => {
       await this.plugin.launchLivePlayground();
     });
 
-    const qsBtn = actRow.createEl("button", { text: "? Quick Start" });
+    const clearPlayBtn = actRow.createEl("button", { text: "Clear Playground" });
+    setObsTip(clearPlayBtn, "Trash the generated _Taxonomy_Playground/60-Second Aporia Atelier Playground.md sandbox note");
+    clearPlayBtn.addEventListener("click", async () => {
+      await this.plugin.clearLivePlayground();
+    });
+
+    appendSuiteDoctorButton(actRow, this.app, {
+      sourcePluginId: "taxonomy-notetaker",
+      sourcePluginName: "Taxonomy Note-Taker",
+    });
+
+    const qsBtn = actRow.createEl("button", { type: "button", cls: "aa-guide-icon-btn" });
+    qsBtn.setAttribute("aria-label", "Open Quick Start Guide");
+    mountGuideQuestionIcon(qsBtn, 14);
+    setObsTip(qsBtn, "Open Quick Start Guide");
     qsBtn.addEventListener("click", () => {
-      new TaxonomyQuickStartModal(this.app, this.plugin).open();
+      this.plugin.openQuickStartModal(qsBtn);
     });
 
     const syncSuiteBtn = actRow.createEl("button", { text: "🔄 Sync Palette Across Suite" });
@@ -2625,33 +3076,41 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       ]) {
         pillWrap.createSpan({ cls: "tnt-atelier-pill", text: lbl });
       }
-      new Setting(containerEl)
-        .setName("Show unlocked Atelier Collector Themes across suite")
-        .setDesc("Displays the 4 museum-grade Atelier themes inside Visual Book & Panoramic Mural theme pickers (unlocked via 5× ✨ or Alt+Shift+E).")
-        .addToggle((tg) =>
-          tg.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (val) => {
-            this.plugin.settings.showAtelierThemes = val;
-            await this.plugin.saveSettings();
-            this.plugin.propagateAtelierStateToSuite(this.plugin.isAtelierUnlocked(), val);
-          })
-        );
+      tagSetting(
+        new Setting(containerEl)
+          .setName("Show unlocked Atelier Collector Themes across suite")
+          .setDesc("Displays the 4 museum-grade Atelier themes inside Visual Book & Panoramic Mural theme pickers (unlocked via 5× ✨ or Epoché command).")
+          .addToggle((tg) =>
+            tg.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (val) => {
+              this.plugin.settings.showAtelierThemes = val;
+              await this.plugin.saveSettings();
+              this.plugin.propagateAtelierStateToSuite(this.plugin.isAtelierUnlocked(), val);
+            })
+          ),
+        "showAtelierThemes"
+      );
+    } else {
+      strip.dataset.settingId = "showAtelierThemes";
     }
 
     // ── 1. Default note prose & typography ─────────────────────────────────
     new Setting(containerEl).setName("Default note prose & typography").setHeading();
 
-    new Setting(containerEl)
-      .setName("Default note font")
-      .setDesc("Applies live across notes without modifying Markdown files. Also available per-note from right-click → 🔤 Note Font or Aa → 🔤 Note Font.")
-      .addDropdown((dd) => {
-        for (const cf of CURATED_FONTS) dd.addOption(cf.value, cf.label);
-        dd.setValue(this.plugin.settings.noteFontFamily || "").onChange(async (val) => {
-          this.plugin.settings.noteFontFamily = val;
-          await this.plugin.saveSettings();
-          this.plugin.injectDynamicStyles();
-          this.plugin.syncAllLeafNoteFonts();
-        });
-      });
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Default note font")
+        .setDesc("Applies live across notes without modifying Markdown files. Also available per-note from right-click → 🔤 Note Font or Aa → 🔤 Note Font.")
+        .addDropdown((dd) => {
+          for (const cf of CURATED_FONTS) dd.addOption(cf.value, cf.label);
+          dd.setValue(this.plugin.settings.noteFontFamily || "").onChange(async (val) => {
+            this.plugin.settings.noteFontFamily = val;
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+            this.plugin.syncAllLeafNoteFonts();
+          });
+        }),
+      "noteFontFamily"
+    );
 
     new Setting(containerEl)
       .setName("Note font size override (px, 0 = theme default)")
@@ -2670,9 +3129,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Auto-load Google Fonts fallback for curated fonts")
-      .setDesc("Loads curated fonts like Roboto Slab, Lora, or Source Serif 4 cleanly when not installed locally. Turn off for 100% offline font rendering.")
+      .setDesc("Opt-in: loads curated fonts like Roboto Slab, Lora, or Source Serif 4 cleanly when not installed locally. Off by default for 100% offline font rendering.")
       .addToggle((tg) =>
-        tg.setValue(this.plugin.settings.googleFontsFallback !== false).onChange(async (val) => {
+        tg.setValue(this.plugin.settings.googleFontsFallback === true).onChange(async (val) => {
           this.plugin.settings.googleFontsFallback = val;
           await this.plugin.saveSettings();
           this.plugin.injectDynamicStyles();
@@ -2728,7 +3187,10 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       );
 
     // ── 2. Editable 10-slot palette ─────────────────────────────────────────
-    new Setting(containerEl).setName("Semantic color palette (Alt+1..9 & Alt+Shift+8)").setHeading();
+    tagSetting(
+      new Setting(containerEl).setName("Semantic color palette (Alt+1..9 & Alt+Shift+8)").setHeading(),
+      "slots"
+    );
 
     // Multi-Profile Palette Presets (Built-in + User-Saved, portable via Codebook .md)
     const presetSetting = new Setting(containerEl)
@@ -2807,10 +3269,55 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     const table = containerEl.createEl("table", { cls: "tnt-palette-table" });
     const thead = table.createEl("thead");
     const hrow = thead.createEl("tr");
-    for (const h of ["Show", "Key", "Color", "Name", "Semantic meaning"]) {
+    for (const h of ["Show", "Key", "Color", "Name", "Semantic meaning", "WCAG (Dark · Light)"]) {
       hrow.createEl("th", { text: h });
     }
     const tbody = table.createEl("tbody");
+
+    const wcagSummaryTextEl = { el: null };
+    const overlapHintEl = { el: null };
+    const wcagGradeCls = (grade) => {
+      if (grade === "AAA" || grade === "AA+") return "is-aaa";
+      if (grade === "AA") return "is-aa";
+      if (grade === "AA-Large") return "is-large";
+      return "is-fail";
+    };
+    const renderWcagCell = (cell, slotObj) => {
+      cell.empty();
+      if (!NotetakerCore || typeof NotetakerCore.auditSlotContrast !== "function") return;
+      const res = NotetakerCore.auditSlotContrast(slotObj, {
+        backgroundAlpha: this.plugin.settings.backgroundAlpha || "80",
+      });
+      const stack = cell.createDiv({ cls: "tnt-wcag-stack" });
+      const dBadge = stack.createSpan({
+        cls: `tnt-wcag-badge ${wcagGradeCls(res.darkText.grade)}`,
+        text: `🌙 ${res.darkText.ratio.toFixed(1)} ${res.darkText.grade}`,
+      });
+      setObsTip(dBadge, `Dark text ${res.darkText.ratio.toFixed(2)}:1 (${res.darkText.grade}) · Highlight ${res.darkHighlight.ratio.toFixed(2)}:1 (${res.darkHighlight.grade}) · Underline ${res.darkUnderline.ratio.toFixed(2)}:1`);
+      const lBadge = stack.createSpan({
+        cls: `tnt-wcag-badge ${wcagGradeCls(res.lightText.grade)}`,
+        text: `☀ ${res.lightText.ratio.toFixed(1)} ${res.lightText.grade}`,
+      });
+      setObsTip(lBadge, `Light text ${res.lightText.ratio.toFixed(2)}:1 (${res.lightText.grade}) · Highlight ${res.lightHighlight.ratio.toFixed(2)}:1 (${res.lightHighlight.grade}) · Underline ${res.lightUnderline.ratio.toFixed(2)}:1`);
+    };
+    const updateWcagSummary = () => {
+      if (!wcagSummaryTextEl.el || !NotetakerCore || typeof NotetakerCore.auditPaletteContrast !== "function") return;
+      const audit = NotetakerCore.auditPaletteContrast(this.plugin.settings.slots, {
+        backgroundAlpha: this.plugin.settings.backgroundAlpha || "80",
+      });
+      const s = audit.summary;
+      wcagSummaryTextEl.el.textContent = `WCAG 2.1 AA Summary (${s.enabledCount} active): Dark text ${s.darkTextPassAA}/${s.enabledCount} · Light text ${s.lightTextPassAA}/${s.enabledCount} · Dark highlight ${s.darkHighlightPassAA}/${s.enabledCount} · Light highlight ${s.lightHighlightPassAA}/${s.enabledCount}`;
+      if (overlapHintEl.el && typeof NotetakerCore.detectSemanticSlotOverlap === "function") {
+        const ov = NotetakerCore.detectSemanticSlotOverlap(this.plugin.settings.slots);
+        if (ov.hasWarnings) {
+          overlapHintEl.el.textContent = `💡 ${ov.summaryText}`;
+          overlapHintEl.el.removeClass("is-hidden");
+        } else {
+          overlapHintEl.el.textContent = "";
+          overlapHintEl.el.addClass("is-hidden");
+        }
+      }
+    };
 
     const addSlotRow = (slotObj, keyLabel) => {
       const tr = tbody.createEl("tr");
@@ -2821,6 +3328,8 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       showCb.addEventListener("change", async () => {
         slotObj.enabled = showCb.checked;
         await this.plugin.saveSettings();
+        this.plugin.refreshEdgeRail?.();
+        updateWcagSummary();
       });
 
       tr.createEl("td").createEl("code", { text: keyLabel });
@@ -2828,11 +3337,6 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       const colorTd = tr.createEl("td");
       const picker = colorTd.createEl("input", { type: "color", cls: "tnt-color-input" });
       picker.value = validHex(slotObj.hex, "#FFD400");
-      picker.addEventListener("input", async () => {
-        slotObj.hex = picker.value.toUpperCase();
-        await this.plugin.saveSettings();
-        this.plugin.injectDynamicStyles();
-      });
 
       const nameTd = tr.createEl("td");
       const nameInp = nameTd.createEl("input", { type: "text", cls: "tnt-name-input" });
@@ -2840,6 +3344,7 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       nameInp.addEventListener("change", async () => {
         slotObj.name = nameInp.value.trim() || slotObj.name;
         await this.plugin.saveSettings();
+        this.plugin.refreshEdgeRail?.();
       });
 
       const labelTd = tr.createEl("td");
@@ -2848,6 +3353,37 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       labelInp.addEventListener("change", async () => {
         slotObj.label = labelInp.value.trim();
         await this.plugin.saveSettings();
+        updateWcagSummary();
+      });
+
+      const wcagTd = tr.createEl("td", { cls: "tnt-wcag-cell" });
+      renderWcagCell(wcagTd, slotObj);
+
+      let colorSaveTimer = null;
+      let colorStyleRaf = 0;
+      const commitColorChange = async () => {
+        if (colorSaveTimer) { clearTimeout(colorSaveTimer); colorSaveTimer = null; }
+        renderWcagCell(wcagTd, slotObj);
+        updateWcagSummary();
+        await this.plugin.saveSettings();
+        this.plugin.injectDynamicStyles();
+        this.plugin.refreshEdgeRail?.();
+      };
+      picker.addEventListener("input", () => {
+        slotObj.hex = picker.value.toUpperCase();
+        if (!colorStyleRaf) {
+          const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+          colorStyleRaf = raf(() => {
+            colorStyleRaf = 0;
+            this.plugin.injectDynamicStyles();
+          });
+        }
+        if (colorSaveTimer) clearTimeout(colorSaveTimer);
+        colorSaveTimer = setTimeout(() => { commitColorChange(); }, 180);
+      });
+      picker.addEventListener("change", () => {
+        slotObj.hex = picker.value.toUpperCase();
+        commitColorChange();
       });
     };
 
@@ -2856,20 +3392,42 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     }
     addSlotRow(this.plugin.settings.softSlot, "Alt+Shift+8");
 
-    new Setting(containerEl)
-      .setName("Highlight markup style")
-      .setDesc("Auto emits Zotero-compatible <span style=\"background-color: #hex80\"> inside ZotFlow child-note tabs and styled <mark> in regular Markdown notes.")
-      .addDropdown((dd) =>
-        dd
-          .addOption("auto", "Auto (ZotFlow-aware: <span> in ZotFlow, <mark> in Markdown)")
-          .addOption("mark", "Always <mark class=\"hl-...\"> (Obsidian styled)")
-          .addOption("span", "Always <span style=\"background-color: #hex80\"> (Zotero 7 native)")
-          .setValue(this.plugin.settings.highlightFormat || "auto")
-          .onChange(async (val) => {
-            this.plugin.settings.highlightFormat = val;
-            await this.plugin.saveSettings();
-          })
-      );
+    const wcagStrip = containerEl.createDiv({ cls: "tnt-wcag-strip" });
+    const wcagTextCol = wcagStrip.createDiv({ cls: "tnt-wcag-summary-col" });
+    wcagSummaryTextEl.el = wcagTextCol.createDiv({ cls: "setting-item-description" });
+    overlapHintEl.el = wcagTextCol.createDiv({ cls: "tnt-semantic-overlap-hint is-hidden" });
+    updateWcagSummary();
+    const stripActs = wcagStrip.createDiv({ cls: "tnt-wcag-strip-actions" });
+    const auditBtn = stripActs.createEl("button", { text: "◐ Open Full WCAG Contrast Auditor…" });
+    auditBtn.dataset.settingId = "wcagContrastAuditor";
+    setObsTip(auditBtn, "Inspect Dark and Light ratios for Text, Highlights, and Underlines with 1-click hue-preserving AA fixes");
+    auditBtn.addEventListener("click", () => {
+      this.plugin.openContrastAuditModal(() => this.display(), auditBtn);
+    });
+    const recolorBtn = stripActs.createEl("button", { text: "🎨 Batch Recolor Notes (Preview First)…" });
+    recolorBtn.dataset.settingId = "batchRecolor";
+    setObsTip(recolorBtn, "Preview and recolor or strip highlights, text colors, underlines, and #subcode chips across a note, folder, or vault");
+    recolorBtn.addEventListener("click", () => {
+      this.plugin.openBatchRecolorModal(recolorBtn);
+    });
+
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Highlight markup style")
+        .setDesc("Auto emits Zotero-compatible <span style=\"background-color: #hex80\"> inside ZotFlow child-note tabs and styled <mark> in regular Markdown notes.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("auto", "Auto (ZotFlow-aware: <span> in ZotFlow, <mark> in Markdown)")
+            .addOption("mark", "Always <mark class=\"hl-...\"> (Obsidian styled)")
+            .addOption("span", "Always <span style=\"background-color: #hex80\"> (Zotero 7 native)")
+            .setValue(this.plugin.settings.highlightFormat || "auto")
+            .onChange(async (val) => {
+              this.plugin.settings.highlightFormat = val;
+              await this.plugin.saveSettings();
+            })
+        ),
+      "highlightFormat"
+    );
 
     new Setting(containerEl)
       .setName("Background opacity suffix & colored underline thickness")
@@ -2900,16 +3458,88 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     // ── 3. Floating bar, formatting & pronunciation ─────────────────────────
     new Setting(containerEl).setName("Floating palette, formatting & audio pronunciation").setHeading();
 
-    new Setting(containerEl)
-      .setName("Floating quick-swatch bar above selected text")
-      .setDesc("Shows the 3-mode (A Text · 🖍 Highlight · U Colored Underline) palette when selecting text in any note.")
-      .addToggle((tg) =>
-        tg.setValue(this.plugin.settings.showFloatingBar).onChange(async (val) => {
-          this.plugin.settings.showFloatingBar = val;
-          await this.plugin.saveSettings();
-          if (!val) this.plugin.hideFloatingBar();
-        })
-      );
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Floating quick-swatch bar above selected text")
+        .setDesc("Shows the 3-mode (A Text · 🖍 Highlight · U Colored Underline) palette when selecting text in any note.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showFloatingBar).onChange(async (val) => {
+            this.plugin.settings.showFloatingBar = val;
+            await this.plugin.saveSettings();
+            if (!val) this.plugin.hideFloatingBar();
+          })
+        ),
+      "showFloatingBar"
+    );
+
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Floating palette layout")
+        .setDesc("Auto switches to a compact 2-row card in narrow panes (<460px, e.g. sidebars & mobile) and stays 1-row in wide notes.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("auto", "Auto (2-row in narrow panes, 1-row in wide notes)")
+            .addOption("two-row", "Always 2-row compact")
+            .addOption("one-row", "Always 1-row classic")
+            .setValue(this.plugin.settings.floatingBarLayout || "auto")
+            .onChange(async (val) => {
+              this.plugin.settings.floatingBarLayout = val;
+              await this.plugin.saveSettings();
+            })
+        ),
+      "floatingBarLayout"
+    );
+
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Palette Dock Mode")
+        .setDesc("Keep the palette floating above selected text, or dock it as a collapsible vertical edge rail inside the active note pane.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("floating", "Floating above selection")
+            .addOption("rail-left", "Left Vertical Edge Rail")
+            .addOption("rail-right", "Right Vertical Edge Rail")
+            .setValue(this.plugin.settings.paletteDockMode || "floating")
+            .onChange(async (val) => {
+              this.plugin.settings.paletteDockMode = val;
+              await this.plugin.saveSettings();
+              if (val !== "floating") this.plugin.hideFloatingBar();
+              this.plugin.refreshEdgeRail?.();
+            })
+        ),
+      "paletteDockMode"
+    );
+
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Show #subcode Chip Button")
+        .setDesc("Adds a # hierarchical subcode chip picker button to the floating bar and vertical edge rail.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showSubcodeButton !== false).onChange(async (val) => {
+            this.plugin.settings.showSubcodeButton = val;
+            await this.plugin.saveSettings();
+            this.plugin.refreshEdgeRail?.();
+          })
+        ),
+      "showSubcodeButton"
+    );
+
+    tagSetting(
+      new Setting(containerEl)
+        .setName("#subcode Insert Format")
+        .setDesc("Native #parent/child tags integrate with Obsidian search and Tag panes; styled HTML chips keep inline slot color badges.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("tag", "Native #parent/child tag (+ colored mark when text selected)")
+            .addOption("chip", "Styled inline HTML chip pill")
+            .setValue(this.plugin.settings.subcodeOutputMode || "tag")
+            .onChange(async (val) => {
+              this.plugin.settings.subcodeOutputMode = val;
+              await this.plugin.saveSettings();
+            })
+        ),
+      "subcodeOutputMode"
+    );
 
     new Setting(containerEl)
       .setName("Minimum selection length")
@@ -3008,25 +3638,28 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
-      .setName("Include \"🔊\" Studio Audio Pronunciation")
-      .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
-      .addToggle((tg) =>
-        tg.setValue(this.plugin.settings.showPronounce).onChange(async (val) => {
-          this.plugin.settings.showPronounce = val;
-          await this.plugin.saveSettings();
-        })
-      )
-      .addDropdown((dd) =>
-        dd
-          .addOption("us", "US English (en-US)")
-          .addOption("gb", "UK English (en-GB)")
-          .setValue(this.plugin.settings.pronunciationAccent || "us")
-          .onChange(async (val) => {
-            this.plugin.settings.pronunciationAccent = val;
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Include \"🔊\" Studio Audio Pronunciation")
+        .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showPronounce).onChange(async (val) => {
+            this.plugin.settings.showPronounce = val;
             await this.plugin.saveSettings();
           })
-      );
+        )
+        .addDropdown((dd) =>
+          dd
+            .addOption("us", "US English (en-US)")
+            .addOption("gb", "UK English (en-GB)")
+            .setValue(this.plugin.settings.pronunciationAccent || "us")
+            .onChange(async (val) => {
+              this.plugin.settings.pronunciationAccent = val;
+              await this.plugin.saveSettings();
+            })
+        ),
+      "showPronounce"
+    );
 
     new Setting(containerEl)
       .setName("Show taxonomy submenus in the editor right-click menu")
@@ -3058,20 +3691,23 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         : "Optional companion feature: install and enable Taxonomy Triage (≥ 1.8.0) to unlock 1-click below-selection AI semantic highlighting using your configured Gemini, Claude, OpenAI, or local Ollama model.",
     });
 
-    new Setting(containerEl)
-      .setName("Below-selection AI Zing bar display")
-      .setDesc("Choose whether the full AI Zing strip appears immediately below long selections (1-click Zing, zero hover required), starts as a tiny ✨ AI pill, or stays off (right-click & Command Palette only).")
-      .addDropdown((dd) =>
-        dd
-          .addOption("full", "Full Zing bar below selection (Recommended — 1 click)")
-          .addOption("pill", "Compact ✨ AI pill (expands on click or hover)")
-          .addOption("off", "Off (right-click & Command Palette only)")
-          .setValue(this.plugin.settings.aiBarMode || "full")
-          .onChange(async (val) => {
-            this.plugin.settings.aiBarMode = val;
-            await this.plugin.saveSettings();
-          })
-      );
+    tagSetting(
+      new Setting(containerEl)
+        .setName("Below-selection AI Zing bar display")
+        .setDesc("Choose whether the full AI Zing strip appears immediately below long selections (1-click Zing, zero hover required), starts as a tiny ✨ AI pill, or stays off (right-click & Command Palette only).")
+        .addDropdown((dd) =>
+          dd
+            .addOption("full", "Full Zing bar below selection (Recommended — 1 click)")
+            .addOption("pill", "Compact ✨ AI pill (expands on click or hover)")
+            .addOption("off", "Off (right-click & Command Palette only)")
+            .setValue(this.plugin.settings.aiBarMode || "full")
+            .onChange(async (val) => {
+              this.plugin.settings.aiBarMode = val;
+              await this.plugin.saveSettings();
+            })
+        ),
+      "aiBarMode"
+    );
 
     new Setting(containerEl)
       .setName("Minimum characters to show AI Zing bar")
@@ -3175,23 +3811,19 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       )
       .addButton((btn) =>
         btn.setButtonText("📋 Copy Codebook (.md)").onClick(async () => {
-          await this.plugin.copyTaxonomyCodebookMarkdown();
+          await this.plugin.copyTaxonomyCodebookMarkdown(btn.buttonEl || containerEl);
         })
       )
       .addButton((btn) =>
         btn.setButtonText("Copy JSON").onClick(async () => {
           const payload = this.plugin.exportPaletteJSON();
-          try {
-            await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
-            new Notice("Copied Taxonomy Palette JSON to clipboard.");
-          } catch (e) {
-            new Notice(`Clipboard error: ${e.message || e}`);
-          }
+          const copied = await copyTextInHostWindow(btn.buttonEl || containerEl, JSON.stringify(payload, null, 2));
+          new Notice(copied ? "Copied Taxonomy Palette JSON to clipboard." : "Clipboard unavailable.");
         })
       )
       .addButton((btn) =>
         btn.setButtonText("📂 Import (.md / Pack / JSON)…").onClick(() => {
-          new PaletteImportModal(this.app, this.plugin, () => this.display()).open();
+          openModalInHostDoc(new PaletteImportModal(this.app, this.plugin, () => this.display()), btn.buttonEl || containerEl);
         })
       )
       .addButton((btn) =>
@@ -3212,16 +3844,830 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
       );
   }
 
+  renderTab() {
+    this.display();
+  }
+
+  getElementForDefinition(def) {
+    if (!def || !this.containerEl) return null;
+    if (def.id) {
+      const safeId = String(def.id).replace(/"/g, '\\"');
+      const byId = this.containerEl.querySelector(`[data-setting-id="${safeId}"]`);
+      if (byId) return byId;
+    }
+    const want = String(def.name || "").trim().toLowerCase();
+    if (!want) return null;
+    const items = Array.from(this.containerEl.querySelectorAll(".setting-item"));
+    let partial = null;
+    for (const item of items) {
+      const nameEl = item.querySelector(".setting-item-name");
+      const txt = String((nameEl && nameEl.textContent) || "").trim().toLowerCase();
+      if (!txt) continue;
+      if (txt === want) return item;
+      if (!partial && (txt.includes(want) || want.includes(txt))) partial = item;
+    }
+    return partial;
+  }
+
   getSettingDefinitions() {
     return [
-      { id: "slots", name: "Semantic Taxonomy Slots (1–9)", desc: "Customize colors, labels, visibility, and Alt+1..9 shortcuts.", type: "custom" },
-      { id: "highlightFormat", name: "Highlight Markup Format", desc: "Auto (mark in Markdown, span in ZotFlow notes), mark, or span.", type: "dropdown" },
-      { id: "showFloatingBar", name: "Show Floating Selection Palette", desc: "Surface compact palette on text selection.", type: "toggle" },
-      { id: "noteFontFamily", name: "Note Font Family", desc: "Curated reading/editing typography with optional Google Fonts fallback.", type: "dropdown" },
-      { id: "showPronounce", name: "Studio Audio Pronunciation", desc: "5-tier word/phrase pronunciation player.", type: "toggle" },
-      { id: "aiBarMode", name: "AI Semantic Zing Strip", desc: "Below-selection AI coding strip when Taxonomy Triage is active.", type: "dropdown" },
-      { id: "showAtelierThemes", name: "Atelier Collector Themes", desc: "Show unlocked museum-grade Visual Book themes.", type: "toggle" },
+      { id: "slots", name: "Semantic color palette (Alt+1..9 & Alt+Shift+8)", desc: "Customize colors, labels, visibility, and slot shortcuts.", type: "custom" },
+      { id: "highlightFormat", name: "Highlight markup style", desc: "Auto (mark in Markdown, span in ZotFlow notes), mark, or span.", type: "dropdown" },
+      { id: "showFloatingBar", name: "Floating quick-swatch bar above selected text", desc: "Surface compact palette on text selection.", type: "toggle" },
+      { id: "floatingBarLayout", name: "Floating palette layout", desc: "Auto (narrow panes 2-row), Always 2-row compact, or Always 1-row classic.", type: "dropdown" },
+      { id: "paletteDockMode", name: "Palette Dock Mode", desc: "Floating above selection, Left Vertical Edge Rail, or Right Vertical Edge Rail.", type: "dropdown" },
+      { id: "showSubcodeButton", name: "Show #subcode Chip Button", desc: "Adds hierarchical #subcode chip picker to floating bar and edge rail.", type: "toggle" },
+      { id: "subcodeOutputMode", name: "#subcode Insert Format", desc: "Native #parent/child tag or styled HTML chip pill.", type: "dropdown" },
+      { id: "wcagContrastAuditor", name: "WCAG 2.1 Contrast Auditor", desc: "Live Dark & Light AA/AAA contrast ratios with 1-click fixes.", type: "custom" },
+      { id: "batchRecolor", name: "Batch Recolor Notes", desc: "Preview-first note, folder, or vault-wide slot recolor and strip.", type: "custom" },
+      { id: "noteFontFamily", name: "Default note font", desc: "Curated reading/editing typography with opt-in Google Fonts fallback.", type: "dropdown" },
+      { id: "showPronounce", name: "Include \"🔊\" Studio Audio Pronunciation", desc: "5-tier word/phrase pronunciation player.", type: "toggle" },
+      { id: "aiBarMode", name: "Below-selection AI Zing bar display", desc: "Below-selection AI coding strip when Taxonomy Triage is active.", type: "dropdown" },
+      { id: "showAtelierThemes", name: "Show unlocked Atelier Collector Themes across suite", desc: "Show unlocked museum-grade Visual Book themes.", type: "toggle" },
     ];
+  }
+}
+
+class TaxonomySubcodePickerModal extends Modal {
+  constructor(app, plugin, editor = null) {
+    super(app);
+    this.plugin = plugin;
+    this.editor = editor;
+    this.selectedSlotNum = "1";
+    this.subcodeValue = "";
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tnt-aa-modal");
+    this.modalEl?.addClass?.("tnt-subcode-modal");
+
+    renderTntModalHeader(contentEl, "Insert Hierarchical #subcode Chip", "Taxonomy Note-Taker");
+
+    const ed = this.editor || this.plugin.getActiveEditorAnyView();
+    const selection = ed ? String(ed.getSelection?.() || "") : "";
+    if (selection.trim()) {
+      contentEl.createEl("p", {
+        cls: "setting-item-description",
+        text: `Selected text (${selection.trim().length} chars) will be wrapped with the active slot highlight and linked to this #subcode.`,
+      });
+    } else {
+      contentEl.createEl("p", {
+        cls: "setting-item-description",
+        text: "Type a nested code such as theory/authenticity/adjuvant (depth 1–6). Click a parent node below to prefill or a leaf node to insert.",
+      });
+    }
+
+    const row = contentEl.createDiv({ cls: "tnt-subcode-input-row" });
+    const inp = row.createEl("input", { type: "text", attr: { placeholder: "parent/child/leaf (e.g. theory/authenticity)" } });
+    const previewEl = contentEl.createDiv({ cls: "tnt-subcode-preview" });
+
+    const updatePreview = () => {
+      const norm = NotetakerCore.normalizeSubcodePath ? NotetakerCore.normalizeSubcodePath(inp.value) : "";
+      const slot = this.plugin.settings.slots.find((s) => String(s.num) === String(this.selectedSlotNum)) || this.plugin.settings.slots[0];
+      previewEl.empty();
+      if (!norm) {
+        previewEl.createSpan({ cls: "setting-item-description", text: "Normalized preview: (enter a valid #subcode path)" });
+        return;
+      }
+      previewEl.createSpan({ text: "Preview: " });
+      const chip = previewEl.createSpan({ cls: "tnt-subcode-chip", text: `#${norm}` });
+      if (slot && slot.hex) {
+        const isLight = getTntUiTheme() === "light";
+        const chipBg = isLight ? "#E8E0F7" : "#2D263E";
+        const readableFg = NotetakerCore.suggestAccessibleHex
+          ? NotetakerCore.suggestAccessibleHex(slot.hex, chipBg, 5.0)
+          : (isLight ? "#4C1D95" : slot.hex);
+        chip.style.borderColor = isLight ? readableFg : slot.hex;
+        chip.style.color = readableFg;
+      }
+      previewEl.createSpan({
+        cls: "setting-item-description",
+        text: ` · Mode: ${this.plugin.settings.subcodeOutputMode === "chip" ? "Styled HTML chip" : "Native #parent/child tag"}`,
+      });
+    };
+
+    const slotsWrap = contentEl.createDiv({ cls: "tnt-subcode-slots" });
+    const slotPills = [];
+    for (const sl of this.plugin.getVisibleSlots()) {
+      const pill = slotsWrap.createEl("button", {
+        type: "button",
+        cls: "tnt-subcode-slot-pill" + (String(sl.num) === String(this.selectedSlotNum) ? " is-active" : ""),
+      });
+      const dot = pill.createSpan({ cls: "tnt-subcode-dot" });
+      dot.style.backgroundColor = validHex(sl.hex, "#2EA8E5");
+      pill.createSpan({ text: `${sl.num} ${sl.name}` });
+      pill.addEventListener("click", () => {
+        this.selectedSlotNum = String(sl.num);
+        for (const p of slotPills) p.el.classList.toggle("is-active", p.num === this.selectedSlotNum);
+        updatePreview();
+      });
+      slotPills.push({ num: String(sl.num), el: pill });
+    }
+
+    const doInsert = async (rawPath) => {
+      const norm = NotetakerCore.normalizeSubcodePath ? NotetakerCore.normalizeSubcodePath(rawPath) : "";
+      if (!norm) {
+        new Notice("Enter a valid #subcode path first (e.g. methods/coding).");
+        return;
+      }
+      const slot = this.plugin.settings.slots.find((s) => String(s.num) === String(this.selectedSlotNum)) || null;
+      await this.plugin.insertSubcodeChip(ed, norm, slot);
+      this.close();
+    };
+
+    inp.addEventListener("input", () => {
+      this.subcodeValue = inp.value;
+      updatePreview();
+    });
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        doInsert(inp.value);
+      }
+    });
+
+    // Starter roots from active slots
+    const starters = NotetakerCore.suggestSubcodeRootsFromSlots ? NotetakerCore.suggestSubcodeRootsFromSlots(this.plugin.settings.slots) : [];
+    if (starters.length) {
+      contentEl.createEl("div", { cls: "setting-item-name", text: "Quick Slot Prefixes" });
+      const stWrap = contentEl.createDiv({ cls: "tnt-subcode-slots" });
+      for (const st of starters) {
+        const b = stWrap.createEl("button", { type: "button", cls: "tnt-subcode-slot-pill", text: `#${st.rootSlug}/` });
+        setObsTip(b, `Prefill #${st.rootSlug}/ (${st.name})`);
+        b.addEventListener("click", () => {
+          this.selectedSlotNum = String(st.slotNum);
+          for (const p of slotPills) p.el.classList.toggle("is-active", p.num === this.selectedSlotNum);
+          inp.value = `${st.rootSlug}/`;
+          inp.focus();
+          updatePreview();
+        });
+      }
+    }
+
+    // Hierarchy tree from active note + recent subcodes
+    const noteEntries = this.plugin.getActiveNoteSubcodeEntries(ed);
+    const recentEntries = (Array.isArray(this.plugin.settings.recentSubcodes) ? this.plugin.settings.recentSubcodes : []).map((p) => ({
+      path: p,
+      count: 1,
+    }));
+    const tree = NotetakerCore.buildSubcodeHierarchyTree
+      ? NotetakerCore.buildSubcodeHierarchyTree([...noteEntries, ...recentEntries])
+      : { totalChips: 0, uniquePaths: 0, roots: [] };
+
+    contentEl.createEl("div", {
+      cls: "setting-item-name",
+      text: `Existing #subcode Hierarchy (${tree.uniquePaths} unique)`,
+    });
+    const treeBox = contentEl.createDiv({ cls: "tnt-subcode-tree" });
+    if (!tree.roots.length) {
+      treeBox.createSpan({ cls: "setting-item-description", text: "No #parent/child subcodes found in this note yet. Insert one above to start building your tree." });
+    } else {
+      const renderNodes = (nodes, depth) => {
+        for (const n of nodes) {
+          const rowEl = treeBox.createDiv({ cls: "tnt-subcode-node" });
+          rowEl.style.paddingLeft = `${6 + depth * 14}px`;
+          const isLeaf = !n.children || n.children.length === 0;
+          rowEl.createSpan({ text: `${isLeaf ? "🏷 " : "▸ "}#${n.path}` });
+          rowEl.createSpan({ cls: "tnt-subcode-node-count", text: String(n.totalCount) });
+          setObsTip(rowEl, isLeaf ? `Click to insert #${n.path}` : `Click to prefill #${n.path}/`);
+          rowEl.addEventListener("click", () => {
+            if (isLeaf) {
+              doInsert(n.path);
+            } else {
+              inp.value = `${n.path}/`;
+              inp.focus();
+              updatePreview();
+            }
+          });
+          if (n.children && n.children.length) renderNodes(n.children, depth + 1);
+        }
+      };
+      renderNodes(tree.roots, 0);
+    }
+
+    const footer = contentEl.createDiv({ cls: "tnt-modal-footer" });
+    const cancelBtn = footer.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const insertBtn = footer.createEl("button", { text: "Insert #subcode", cls: "mod-cta" });
+    insertBtn.addEventListener("click", () => doInsert(inp.value));
+
+    updatePreview();
+    setTimeout(() => inp.focus(), 20);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+class TaxonomyBatchRecolorModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.lastPlan = null;
+    this.lastOpts = null;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tnt-aa-modal");
+    this.modalEl?.addClass?.("tnt-recolor-modal");
+
+    const head = renderTntModalHeader(contentEl, "Batch Recolor Taxonomy Markup (Preview First)", "Taxonomy Note-Taker");
+    const helpBtn = head.createEl("button", {
+      type: "button",
+      cls: "aa-guide-icon-btn is-compact",
+      attr: { "aria-label": "Toggle Batch Recolor Taxonomy Markup Guide" },
+    });
+    mountGuideQuestionIcon(helpBtn, 13);
+    setObsTip(helpBtn, "Show or hide 3-step Batch Recolor & Safety Preview Guide");
+    const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
+    const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
+    if (clusterEl && aaMark) clusterEl.insertBefore(helpBtn, aaMark);
+    else if (aaMark) head.insertBefore(helpBtn, aaMark);
+
+    const helpHost = contentEl.createDiv({ cls: "tnt-modal-help-grid is-hidden" });
+    for (const [k, t, b] of [
+      ["1 · TARGET", "Pick Scope & Color Mapping", "Choose Current Note, Current Folder, or Entire Vault, then choose whether to recolor an old taxonomy slot/hex or strip markup cleanly."],
+      ["2 · DRY-RUN FIRST", "Mandatory Safety Preview", "Click Preview first to inspect exact file & match counts. YAML frontmatter, fenced code blocks, and inline code spans are always skipped."],
+      ["3 · APPLY", "Consistent Palette Migration", "Apply unlocks only after a non-empty preview so you can safely migrate legacy highlight colors across your whole research corpus."],
+    ]) {
+      const c = helpHost.createDiv({ cls: "tnt-modal-help-card" });
+      c.createDiv({ cls: "tnt-modal-help-kicker", text: k });
+      c.createEl("strong", { text: t });
+      c.createDiv({ cls: "setting-item-description", text: b });
+    }
+    helpBtn.addEventListener("click", () => {
+      const hidden = helpHost.classList.toggle("is-hidden");
+      helpBtn.classList.toggle("is-active", !hidden);
+    });
+
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Dry-run preview is mandatory before Apply is enabled. Frontmatter, fenced code blocks, and inline code spans are always skipped.",
+    });
+
+    const row1 = contentEl.createDiv({ cls: "tnt-recolor-row" });
+    row1.createSpan({ text: "Scope:" });
+    const scopeSel = row1.createEl("select");
+    for (const [val, lbl] of [
+      ["note", "Current Note"],
+      ["folder", "Current Folder"],
+      ["vault", "Entire Vault (.md)"],
+    ]) {
+      const o = scopeSel.createEl("option", { text: lbl });
+      o.value = val;
+    }
+
+    row1.createSpan({ text: "Action:" });
+    const actionSel = row1.createEl("select");
+    for (const [val, lbl] of [
+      ["recolor", "Recolor → Target Slot / Hex"],
+      ["strip", "Strip Matching Markup"],
+    ]) {
+      const o = actionSel.createEl("option", { text: lbl });
+      o.value = val;
+    }
+
+    const row2 = contentEl.createDiv({ cls: "tnt-recolor-row" });
+    const fromPair = row2.createDiv({ cls: "tnt-recolor-pair" });
+    fromPair.createSpan({ text: "From:" });
+    const fromSel = fromPair.createEl("select");
+    const populateSlotSelect = (sel) => {
+      for (const sl of this.plugin.settings.slots) {
+        const o = sel.createEl("option", { text: `Slot ${sl.num}: ${sl.name} (${sl.hex})` });
+        o.value = String(sl.num);
+      }
+      const soft = this.plugin.settings.softSlot;
+      const so = sel.createEl("option", { text: `Soft: ${soft.name} (${soft.hex})` });
+      so.value = "soft";
+      const cu = sel.createEl("option", { text: "Custom Hex…" });
+      cu.value = "custom";
+    };
+    populateSlotSelect(fromSel);
+    const fromHexInp = fromPair.createEl("input", { type: "color" });
+    fromHexInp.value = validHex(this.plugin.settings.slots[0]?.hex, "#FFD400");
+    fromHexInp.style.display = "none";
+
+    const toPair = row2.createDiv({ cls: "tnt-recolor-pair" });
+    const toLabel = toPair.createSpan({ text: "To:" });
+    const toSel = toPair.createEl("select");
+    populateSlotSelect(toSel);
+    if (toSel.options.length > 1) toSel.selectedIndex = 1;
+    const toHexInp = toPair.createEl("input", { type: "color" });
+    toHexInp.value = validHex(this.plugin.settings.slots[1]?.hex, "#F19837");
+    toHexInp.style.display = "none";
+
+    const checksRow = contentEl.createDiv({ cls: "tnt-recolor-checks" });
+    const makeCheck = (label, checked = true) => {
+      const lbl = checksRow.createEl("label");
+      const cb = lbl.createEl("input", { type: "checkbox" });
+      cb.checked = checked;
+      lbl.createSpan({ text: label });
+      return cb;
+    };
+    const cbText = makeCheck("Text Color", true);
+    const cbHighlight = makeCheck("Highlights", true);
+    const cbUnderline = makeCheck("Colored Underlines", true);
+    const cbSubcode = makeCheck("#subcode Chips", true);
+    const cbAi = makeCheck("Include AI Zing Spans", true);
+
+    const previewBox = contentEl.createDiv({ cls: "tnt-recolor-preview" });
+    previewBox.createSpan({ cls: "setting-item-description", text: 'Click "Preview Matches (Dry Run)" to inspect exact counts before applying.' });
+
+    const footer = contentEl.createDiv({ cls: "tnt-modal-footer" });
+    const cancelBtn = footer.createEl("button", { text: "Close" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const previewBtn = footer.createEl("button", { text: "🔍 Preview Matches (Dry Run)", cls: "mod-cta" });
+    const applyBtn = footer.createEl("button", { text: "✅ Apply Changes" });
+    applyBtn.disabled = true;
+
+    const invalidate = () => {
+      this.lastPlan = null;
+      this.lastOpts = null;
+      applyBtn.disabled = true;
+      fromHexInp.style.display = fromSel.value === "custom" ? "inline-block" : "none";
+      const isStrip = actionSel.value === "strip";
+      toPair.style.display = isStrip ? "none" : "inline-flex";
+      toLabel.style.display = isStrip ? "none" : "inline";
+      toSel.style.display = isStrip ? "none" : "inline-block";
+      toHexInp.style.display = !isStrip && toSel.value === "custom" ? "inline-block" : "none";
+    };
+
+    for (const el of [scopeSel, actionSel, fromSel, fromHexInp, toSel, toHexInp, cbText, cbHighlight, cbUnderline, cbSubcode, cbAi]) {
+      el.addEventListener("change", invalidate);
+    }
+
+    const resolveSlotParam = (selVal, customHex) => {
+      if (selVal === "custom") return { num: "", hex: customHex.toUpperCase(), name: customHex.toUpperCase(), mark: "" };
+      if (selVal === "soft") return Object.assign({ num: "soft", mark: "hl-slot-soft" }, this.plugin.settings.softSlot);
+      const found = this.plugin.settings.slots.find((s) => String(s.num) === String(selVal));
+      return found ? Object.assign({}, found) : null;
+    };
+
+    const getTargetFiles = () => {
+      const scope = scopeSel.value;
+      const activeFile = this.app.workspace.getActiveFile?.();
+      if (scope === "note") return activeFile && activeFile.extension === "md" ? [activeFile] : [];
+      if (scope === "folder") {
+        const parentPath = activeFile && activeFile.parent ? activeFile.parent.path : "";
+        return (this.app.vault.getMarkdownFiles?.() || []).filter((f) => (f.parent?.path || "") === parentPath);
+      }
+      return this.app.vault.getMarkdownFiles?.() || [];
+    };
+
+    const buildOpts = () => {
+      const fromSlot = resolveSlotParam(fromSel.value, fromHexInp.value);
+      const toSlot = actionSel.value === "strip" ? null : resolveSlotParam(toSel.value, toHexInp.value);
+      return {
+        mode: actionSel.value,
+        fromHex: fromSlot ? fromSlot.hex : "",
+        fromSlotNum: fromSlot && fromSlot.num ? String(fromSlot.num) : "",
+        toSlot,
+        targets: {
+          text: cbText.checked,
+          highlight: cbHighlight.checked,
+          underline: cbUnderline.checked,
+          subcode: cbSubcode.checked,
+        },
+        includeAi: cbAi.checked,
+        backgroundAlpha: this.plugin.settings.backgroundAlpha || "80",
+      };
+    };
+
+    previewBtn.addEventListener("click", async () => {
+      const files = getTargetFiles();
+      const opts = buildOpts();
+      previewBox.empty();
+      if (!files.length) {
+        previewBox.createSpan({ cls: "setting-item-description", text: "No Markdown files found in the selected scope." });
+        applyBtn.disabled = true;
+        return;
+      }
+      previewBox.createSpan({ cls: "setting-item-description", text: `Scanning ${files.length} Markdown file(s)…` });
+      const docs = [];
+      for (const f of files) {
+        const text = await this.app.vault.cachedRead(f);
+        docs.push({ id: f.path, title: f.basename, path: f.path, text });
+      }
+      const plan = NotetakerCore.planBatchRecolor(docs, opts);
+      this.lastPlan = plan;
+      this.lastOpts = opts;
+      previewBox.empty();
+      previewBox.createDiv({
+        cls: "setting-item-name",
+        text: `Scanned ${plan.scannedDocs} note(s) · Matched ${plan.matchedDocs} note(s) · ${plan.totalChanges} span(s) (text: ${plan.byTarget.text}, highlight: ${plan.byTarget.highlight}, underline: ${plan.byTarget.underline}, subcode: ${plan.byTarget.subcode})`,
+      });
+      if (!plan.items.length) {
+        previewBox.createEl("p", { cls: "setting-item-description", text: "Zero matching spans found. Nothing will be modified." });
+        applyBtn.disabled = true;
+        return;
+      }
+      const tbl = previewBox.createEl("table", { cls: "tnt-recolor-table" });
+      const thr = tbl.createEl("thead").createEl("tr");
+      for (const h of ["Note", "Matches", "Sample"]) thr.createEl("th", { text: h });
+      const tb = tbl.createEl("tbody");
+      for (const it of plan.items.slice(0, 60)) {
+        const tr = tb.createEl("tr");
+        tr.createEl("td", { text: it.path });
+        tr.createEl("td", { text: String(it.changes) });
+        const samp = it.samples && it.samples[0] ? `${it.samples[0].before} → ${it.samples[0].after}` : "";
+        tr.createEl("td").createEl("code", { text: samp.slice(0, 140) });
+      }
+      if (plan.items.length > 60) {
+        previewBox.createEl("p", { cls: "setting-item-description", text: `…and ${plan.items.length - 60} more matching note(s).` });
+      }
+      applyBtn.disabled = false;
+    });
+
+    applyBtn.addEventListener("click", async () => {
+      if (!this.lastPlan || !this.lastOpts || !this.lastPlan.items.length) return;
+      const opts = this.lastOpts;
+      const paths = new Set(this.lastPlan.items.map((it) => it.path));
+      const files = getTargetFiles().filter((f) => paths.has(f.path));
+      let modifiedFiles = 0;
+      let totalEdits = 0;
+      for (const f of files) {
+        let docChanges = 0;
+        await this.app.vault.process(f, (content) => {
+          const res = NotetakerCore.applyBatchRecolorToText(content, opts);
+          docChanges = res.changes;
+          return res.changed ? res.text : content;
+        });
+        if (docChanges > 0) {
+          modifiedFiles++;
+          totalEdits += docChanges;
+        }
+      }
+      new Notice(`Batch recolor complete: updated ${modifiedFiles} note(s), ${totalEdits} span(s).`);
+      this.close();
+    });
+
+    invalidate();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+class TaxonomyContrastAuditModal extends Modal {
+  constructor(app, plugin, onUpdated = null) {
+    super(app);
+    this.plugin = plugin;
+    this.onUpdated = onUpdated;
+    this._helpOpen = false;
+    this._helpTab = "matrix";
+    this._undoStack = [];
+  }
+
+  renderBody() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tnt-aa-modal");
+    this.modalEl?.addClass?.("tnt-contrast-modal");
+
+    const head = renderTntModalHeader(contentEl, "Live WCAG 2.1 AA/AAA Palette Contrast Auditor", "Taxonomy Note-Taker");
+    const helpBtn = head.createEl("button", {
+      type: "button",
+      cls: `aa-guide-icon-btn is-compact${this._helpOpen ? " is-active" : ""}`,
+      attr: { "aria-label": "Toggle WCAG 2.1 Contrast Auditor Guide" },
+    });
+    mountGuideQuestionIcon(helpBtn, 13);
+    setObsTip(helpBtn, "Open rigorous 4-tab WCAG 2.1 Contrast & Auto-Fix Guide");
+    const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
+    const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
+    if (clusterEl && aaMark) clusterEl.insertBefore(helpBtn, aaMark);
+    else if (aaMark) head.insertBefore(helpBtn, aaMark);
+
+    const alpha = String(this.plugin.settings.backgroundAlpha || "80").toUpperCase();
+    const alphaPct = Math.round((parseInt(alpha, 16) || 128) / 255 * 100);
+    const audit = NotetakerCore.auditPaletteContrast(this.plugin.settings.slots, { backgroundAlpha: alpha });
+    const s = audit.summary;
+
+    const helpDrawer = contentEl.createDiv({
+      cls: `tnt-wcag-help-drawer${this._helpOpen ? "" : " is-hidden"}`,
+    });
+
+    const renderHelpDrawer = () => {
+      helpDrawer.empty();
+      const topBar = helpDrawer.createDiv({ cls: "tnt-wcag-help-top" });
+      const tabsWrap = topBar.createDiv({ cls: "tnt-wcag-help-tabs" });
+      const tabDefs = [
+        ["matrix", "1. Reading the Matrix"],
+        ["autofix", "2. Auto-Fix & Dual Themes"],
+        ["alpha", "3. Opacity & Pure White"],
+        ["sync", "4. Suite & Zotero Sync"],
+      ];
+      for (const [id, label] of tabDefs) {
+        const tbBtn = tabsWrap.createEl("button", {
+          type: "button",
+          cls: `tnt-wcag-help-tab${this._helpTab === id ? " is-active" : ""}`,
+          text: label,
+        });
+        tbBtn.addEventListener("click", () => {
+          this._helpTab = id;
+          renderHelpDrawer();
+        });
+      }
+      const closeHelpBtn = topBar.createEl("button", {
+        type: "button",
+        cls: "tnt-wcag-help-close",
+        text: "Hide Guide",
+      });
+      closeHelpBtn.addEventListener("click", () => {
+        this._helpOpen = false;
+        helpDrawer.addClass("is-hidden");
+        helpBtn.removeClass("is-active");
+        if (guideInlineBtn) guideInlineBtn.textContent = "📖 How to read & fix";
+      });
+
+      const body = helpDrawer.createDiv({ cls: "tnt-wcag-help-body" });
+      if (this._helpTab === "matrix") {
+        const grid = body.createDiv({ cls: "tnt-wcag-help-cards" });
+        for (const [kicker, title, desc] of [
+          [
+            "TEXT MODE COLUMNS",
+            "Dark Text (#1E1E1E) vs. Light Text (#FFFFFF)",
+            "Measures legibility when a slot color is used directly as font color (<span style=\"color: hex\">) against Obsidian Dark (#1E1E1E) or Obsidian Light (#FFFFFF).",
+          ],
+          [
+            "HIGHLIGHT MODE COLUMNS",
+            `Dark Highlight vs. Light Highlight (Alpha #${alpha} · ${alphaPct}%)`,
+            "Composites your slot hex at your configured Background Alpha over Dark (#1E1E1E) or Light (#FFFFFF), then measures contrast against Obsidian's body text (#DCDEE4 dark / #1E1E1E light).",
+          ],
+          [
+            "W3C WCAG 2.1 THRESHOLDS",
+            "AAA · AA · AA-Large · FAIL",
+            "AAA ≥ 7.0:1 (enhanced small print) · AA ≥ 4.5:1 (standard body text target) · AA-Large 3.0–4.49:1 (safe for bold headings ≥14pt, ≥18pt text, borders, and indicator dots) · FAIL < 3.0:1 (low visibility).",
+          ],
+        ]) {
+          const card = grid.createDiv({ cls: "tnt-modal-help-card" });
+          card.createDiv({ cls: "tnt-modal-help-kicker", text: kicker });
+          card.createEl("strong", { text: title });
+          card.createDiv({ cls: "setting-item-description", text: desc });
+        }
+        const legend = body.createDiv({ cls: "tnt-wcag-help-legend" });
+        for (const [cls, txt, note] of [
+          ["is-aaa", "≥ 7.0:1 AAA", "Enhanced contrast — ideal for long reading sessions"],
+          ["is-aa", "4.5–6.99:1 AA", "W3C standard pass for normal body prose"],
+          ["is-large", "3.0–4.49:1 AA-Large", "Pass for large/bold text, callout headers, and dots"],
+          ["is-fail", "< 3.0:1 FAIL", "Hard to read in this theme — use Highlight mode or Auto-Fix"],
+        ]) {
+          const item = legend.createDiv({ cls: "tnt-wcag-legend-item" });
+          item.createSpan({ cls: `tnt-wcag-badge ${cls}`, text: txt });
+          item.createSpan({ cls: "setting-item-description", text: note });
+        }
+      } else if (this._helpTab === "autofix") {
+        const grid = body.createDiv({ cls: "tnt-wcag-help-cards" });
+        for (const [kicker, title, desc] of [
+          [
+            "HUE-PRESERVING SOLVER",
+            "How Fix Dark & Fix Light Compute New Hexes",
+            "Each Auto-Fix button locks your slot's perceptual hue and runs a binary lightness search until the slot reaches ≥ 4.5:1 (WCAG AA) against its target canvas (#1E1E1E or #FFFFFF). Hover any Fix button to preview its exact target hex and ratio before clicking.",
+          ],
+          [
+            "THE DUAL-THEME PHYSICS TRADE-OFF",
+            "Why Bright Colors Fail Light Text (and Vice Versa)",
+            "Pure bright hues like Yellow (#FFD400) achieve 11.65:1 AAA on Dark but 1.43:1 FAIL as Light Text. Clicking Fix Light darkens yellow toward olive-gold so Light Text passes, which reduces Dark Text brightness. Very few high-saturation hues pass both Dark Text and Light Text simultaneously.",
+          ],
+          [
+            "RECOMMENDED STRATEGY",
+            "Match Your Working Theme — Or Use Highlight Mode",
+            "Dark-theme researchers: keep Dark Text & Dark Highlight at AA/AAA (ignore Light Text FAIL). Mixed-theme or light-theme collaborators: switch Note-Taker to Highlight mode (Light Highlight passes 9/9 slots at AAA) or tune mid-tone slots. Use Undo Last Fix below to experiment freely.",
+          ],
+        ]) {
+          const card = grid.createDiv({ cls: "tnt-modal-help-card" });
+          card.createDiv({ cls: "tnt-modal-help-kicker", text: kicker });
+          card.createEl("strong", { text: title });
+          card.createDiv({ cls: "setting-item-description", text: desc });
+        }
+      } else if (this._helpTab === "alpha") {
+        const grid = body.createDiv({ cls: "tnt-wcag-help-cards" });
+        for (const [kicker, title, desc] of [
+          [
+            `LIVE HIGHLIGHT OPACITY (#${alpha} · ${alphaPct}%)`,
+            "How Background Alpha Governs Highlight Contrast",
+            `Your current Highlight Background Alpha is #${alpha} (${alphaPct}% opacity). Lowering alpha in Note-Taker Settings makes Dark Highlight closer to #1E1E1E (raising Dark Highlight contrast for bright yellows/oranges) while keeping semantic tints subtle during long sessions.`,
+          ],
+          [
+            "SLOT 9 · PURE WHITE (#FFFFFF)",
+            "Why Pure White Shows Expected FAIL on Light Text",
+            "Pure White (#FFFFFF) produces 16.67:1 AAA on Dark Text and 16.67:1 AAA on Light Highlight, but mathematically yields 1.00:1 FAIL on Light Text (white-on-white) and 2.40:1 FAIL on Dark Highlight (light text over 50%-white fill). Note-Taker automatically wraps near-white dot glyphs in dark strokes for visibility.",
+          ],
+          [
+            "WHEN TO ADJUST SLOT 9",
+            "Keep Pure White for Dark-First, or Use Cool Silver for Light",
+            "If you never edit in Light Mode and use Slot 9 for crisp white callout emphasis in Dark Mode, its Light Text FAIL is harmless. If you regularly read in Light Mode, either use Highlight mode or run Fix Light on Slot 9 to shift it to an accessible neutral slate.",
+          ],
+        ]) {
+          const card = grid.createDiv({ cls: "tnt-modal-help-card" });
+          card.createDiv({ cls: "tnt-modal-help-kicker", text: kicker });
+          card.createEl("strong", { text: title });
+          card.createDiv({ cls: "setting-item-description", text: desc });
+        }
+      } else {
+        const grid = body.createDiv({ cls: "tnt-wcag-help-cards" });
+        for (const [kicker, title, desc] of [
+          [
+            "LIVE OBSIDIAN PROPAGATION",
+            "Instant Update Across CSS, Edge Rail & Suite Plugins",
+            "Clicking Fix Dark or Fix Light saves your updated slot hex immediately, regenerates dynamic CSS classes (.hl-yellow … .hl-white), refreshes the Vertical Edge Rail, and publishes the updated palette to Taxonomy Triage, Constellation, Evidence Loom, and Organon.",
+          ],
+          [
+            "ZOTERO CIE76 MATCHING",
+            "PDF Highlights Stay Semantically Aligned",
+            "Because Auto-Fix preserves hue, Zotero Desk and Zotero Taxonomy Triage map your adjusted slot colors back to the same semantic slot via perceptual CIE76 nearest-color matching without breaking existing Zotero annotations.",
+          ],
+          [
+            "EXISTING NOTES WITH INLINE HEX",
+            "Migrate Legacy Spans Safely with Preview-First Batch Recolor",
+            "CSS-class highlights (<mark class=\"hl-violet\">) update instantly everywhere. Notes that contain legacy inline hexes (<span style=\"color: #9956BE\">) can be updated across a note, folder, or entire vault in one dry-run-checked pass.",
+          ],
+        ]) {
+          const card = grid.createDiv({ cls: "tnt-modal-help-card" });
+          card.createDiv({ cls: "tnt-modal-help-kicker", text: kicker });
+          card.createEl("strong", { text: title });
+          card.createDiv({ cls: "setting-item-description", text: desc });
+        }
+        const syncAct = body.createDiv({ cls: "tnt-wcag-help-actions" });
+        const recolorBtn = syncAct.createEl("button", {
+          type: "button",
+          text: "🎨 Open Batch Recolor (Preview First)…",
+        });
+        recolorBtn.addEventListener("click", () => {
+          this.close();
+          if (typeof this.plugin.openBatchRecolorModal === "function") {
+            this.plugin.openBatchRecolorModal(this.contentEl);
+          }
+        });
+      }
+    };
+
+    let guideInlineBtn = null;
+    if (this._helpOpen) renderHelpDrawer();
+
+    helpBtn.addEventListener("click", () => {
+      this._helpOpen = !this._helpOpen;
+      helpDrawer.classList.toggle("is-hidden", !this._helpOpen);
+      helpBtn.classList.toggle("is-active", this._helpOpen);
+      if (guideInlineBtn) guideInlineBtn.textContent = this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix";
+      if (this._helpOpen) renderHelpDrawer();
+    });
+
+    const summaryBar = contentEl.createDiv({ cls: "tnt-wcag-summary-bar" });
+    summaryBar.createSpan({
+      cls: "setting-item-description",
+      text: `Active slots: ${s.enabledCount} · Alpha: #${alpha} (${alphaPct}%) · Dark Text AA: ${s.darkTextPassAA}/${s.enabledCount} · Light Text AA: ${s.lightTextPassAA}/${s.enabledCount} · Dark Highlight AA: ${s.darkHighlightPassAA}/${s.enabledCount} · Light Highlight AA: ${s.lightHighlightPassAA}/${s.enabledCount}`,
+    });
+    guideInlineBtn = summaryBar.createEl("button", {
+      type: "button",
+      cls: "tnt-wcag-inline-guide-btn",
+      text: this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix",
+    });
+    guideInlineBtn.addEventListener("click", () => {
+      this._helpOpen = !this._helpOpen;
+      helpDrawer.classList.toggle("is-hidden", !this._helpOpen);
+      helpBtn.classList.toggle("is-active", this._helpOpen);
+      guideInlineBtn.textContent = this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix";
+      if (this._helpOpen) renderHelpDrawer();
+    });
+
+    const tblWrap = contentEl.createDiv({ cls: "tnt-contrast-table-wrap" });
+    const tbl = tblWrap.createEl("table", { cls: "tnt-contrast-table" });
+    const thr = tbl.createEl("thead").createEl("tr");
+    const colTips = [
+      ["Slot", "Active taxonomy slot number, name, and hex code"],
+      ["Dark Text", "Slot hex rendered as foreground text on Obsidian Dark (#1E1E1E). Target ≥ 4.5:1 AA."],
+      ["Light Text", "Slot hex rendered as foreground text on Obsidian Light (#FFFFFF). Target ≥ 4.5:1 AA."],
+      ["Dark Highlight", `Light text (#DCDEE4) over slot highlight at #${alpha} (${alphaPct}%) opacity on Obsidian Dark (#1E1E1E).`],
+      ["Light Highlight", `Dark text (#1E1E1E) over slot highlight at #${alpha} (${alphaPct}%) opacity on Obsidian Light (#FFFFFF).`],
+      ["Auto-Fix (AA)", "Hue-preserving 1-click lightness adjustment to reach ≥ 4.5:1 WCAG AA. Hover to preview target hex."],
+    ];
+    for (const [h, tip] of colTips) {
+      const th = thr.createEl("th", { text: h });
+      setObsTip(th, tip);
+    }
+    const tb = tbl.createEl("tbody");
+
+    const badgeCls = (grade) => {
+      if (grade === "AAA" || grade === "AA+") return "is-aaa";
+      if (grade === "AA") return "is-aa";
+      if (grade === "AA-Large") return "is-large";
+      return "is-fail";
+    };
+    const gradeTip = (colLabel, cell) => {
+      const g = cell.grade;
+      const r = cell.ratio.toFixed(2);
+      if (g === "AAA" || g === "AA+") return `${colLabel}: ${r}:1 (${g}) — Exceeds W3C WCAG 2.1 AAA (≥ 7.0:1) enhanced readability.`;
+      if (g === "AA") return `${colLabel}: ${r}:1 (AA) — Passes W3C WCAG 2.1 AA (≥ 4.5:1) for normal body text.`;
+      if (g === "AA-Large") return `${colLabel}: ${r}:1 (AA-Large) — Passes for bold/large text (≥ 3.0:1), headings, and badges; below 4.5:1 body text AA.`;
+      return `${colLabel}: ${r}:1 (FAIL) — Below 3.0:1 minimum contrast in this mode. Switch to Highlight mode or click Auto-Fix.`;
+    };
+
+    const applyFix = async (slotObj, targetBg, modeLabel) => {
+      const prevHex = slotObj.hex;
+      const next = NotetakerCore.suggestAccessibleHex(slotObj.hex, targetBg, 4.5);
+      this._undoStack.push({ num: slotObj.num, name: slotObj.name, prevHex, nextHex: next, modeLabel });
+      slotObj.hex = next;
+      await this.plugin.saveSettings();
+      this.plugin.injectDynamicStyles();
+      this.plugin.refreshEdgeRail?.();
+      if (typeof this.onUpdated === "function") this.onUpdated();
+      new Notice(`Updated Slot ${slotObj.num} (${slotObj.name}): ${prevHex} → ${next} for ${modeLabel} AA contrast.`);
+      this.renderBody();
+    };
+
+    for (const row of audit.slots) {
+      if (!row.enabled) continue;
+      const slotObj = this.plugin.settings.slots.find((sl) => String(sl.num) === String(row.num));
+      const tr = tb.createEl("tr");
+
+      const nameTd = tr.createEl("td");
+      nameTd.createEl("strong", { text: `${row.num}. ${row.name}` });
+      nameTd.createEl("div").createEl("code", { text: row.hex });
+
+      const dtTd = tr.createEl("td");
+      const dtSw = dtTd.createSpan({ cls: "tnt-contrast-swatch is-dark-sample", text: "Aa" });
+      dtSw.style.color = row.hex;
+      const dtBadge = dtTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.darkText.grade)}`, text: `${row.darkText.ratio.toFixed(2)}:1 ${row.darkText.grade}` });
+      setObsTip(dtBadge, gradeTip("Dark Text", row.darkText));
+
+      const ltTd = tr.createEl("td");
+      const ltSw = ltTd.createSpan({ cls: "tnt-contrast-swatch is-light-sample", text: "Aa" });
+      ltSw.style.color = row.hex;
+      const ltBadge = ltTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.lightText.grade)}`, text: `${row.lightText.ratio.toFixed(2)}:1 ${row.lightText.grade}` });
+      setObsTip(ltBadge, gradeTip("Light Text", row.lightText));
+
+      const dhTd = tr.createEl("td");
+      const dhSw = dhTd.createSpan({ cls: "tnt-contrast-swatch is-dark-hl-sample", text: "Aa" });
+      dhSw.style.backgroundColor = row.darkHighlight.blendedBg;
+      const dhBadge = dhTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.darkHighlight.grade)}`, text: `${row.darkHighlight.ratio.toFixed(2)}:1 ${row.darkHighlight.grade}` });
+      setObsTip(dhBadge, gradeTip("Dark Highlight", row.darkHighlight));
+
+      const lhTd = tr.createEl("td");
+      const lhSw = lhTd.createSpan({ cls: "tnt-contrast-swatch is-light-hl-sample", text: "Aa" });
+      lhSw.style.backgroundColor = row.lightHighlight.blendedBg;
+      const lhBadge = lhTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.lightHighlight.grade)}`, text: `${row.lightHighlight.ratio.toFixed(2)}:1 ${row.lightHighlight.grade}` });
+      setObsTip(lhBadge, gradeTip("Light Highlight", row.lightHighlight));
+
+      const fixTd = tr.createEl("td");
+      const fixActs = fixTd.createDiv({ cls: "tnt-contrast-fix-stack" });
+      if (!row.darkText.passAA && slotObj) {
+        const previewHex = NotetakerCore.suggestAccessibleHex(slotObj.hex, "#1E1E1E", 4.5);
+        const previewRatio = NotetakerCore.contrastRatio ? NotetakerCore.contrastRatio(previewHex, "#1E1E1E").toFixed(2) : "≥4.5";
+        const b = fixActs.createEl("button", { type: "button", text: "Fix Dark" });
+        setObsTip(b, `Hue-preserving fix for Dark Text (#1E1E1E): ${slotObj.hex} → ${previewHex} (${previewRatio}:1 AA)`);
+        b.addEventListener("click", () => applyFix(slotObj, "#1E1E1E", "Dark"));
+      }
+      if (!row.lightText.passAA && slotObj) {
+        const previewHex = NotetakerCore.suggestAccessibleHex(slotObj.hex, "#FFFFFF", 4.5);
+        const previewRatio = NotetakerCore.contrastRatio ? NotetakerCore.contrastRatio(previewHex, "#FFFFFF").toFixed(2) : "≥4.5";
+        const b = fixActs.createEl("button", { type: "button", text: "Fix Light" });
+        setObsTip(b, `Hue-preserving fix for Light Text (#FFFFFF): ${slotObj.hex} → ${previewHex} (${previewRatio}:1 AA). Note: darkening bright hues reduces Dark Text contrast.`);
+        b.addEventListener("click", () => applyFix(slotObj, "#FFFFFF", "Light"));
+      }
+      if (row.darkText.passAA && row.lightText.passAA) {
+        const ok = fixActs.createSpan({ cls: "tnt-wcag-badge is-aa", text: "✓ Pass" });
+        setObsTip(ok, "Passes WCAG 2.1 AA (≥ 4.5:1) on both Obsidian Dark and Obsidian Light text canvases.");
+      }
+    }
+
+    const footer = contentEl.createDiv({ cls: "tnt-modal-footer" });
+    if (this._undoStack.length) {
+      const last = this._undoStack[this._undoStack.length - 1];
+      const undoBtn = footer.createEl("button", {
+        type: "button",
+        text: `↩ Undo Slot ${last.num} (${last.prevHex})`,
+      });
+      setObsTip(undoBtn, `Revert Slot ${last.num} (${last.name}) back from ${last.nextHex} to ${last.prevHex}`);
+      undoBtn.addEventListener("click", async () => {
+        const item = this._undoStack.pop();
+        const target = this.plugin.settings.slots.find((sl) => String(sl.num) === String(item.num));
+        if (target) {
+          target.hex = item.prevHex;
+          await this.plugin.saveSettings();
+          this.plugin.injectDynamicStyles();
+          this.plugin.refreshEdgeRail?.();
+          if (typeof this.onUpdated === "function") this.onUpdated();
+          new Notice(`Reverted Slot ${item.num} (${item.name}) to ${item.prevHex}.`);
+        }
+        this.renderBody();
+      });
+    }
+    const closeBtn = footer.createEl("button", { type: "button", text: "Close", cls: "mod-cta" });
+    closeBtn.addEventListener("click", () => this.close());
+  }
+
+  onOpen() {
+    this.renderBody();
+  }
+
+  onClose() {
+    this.contentEl.empty();
   }
 }
 
@@ -3231,30 +4677,75 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this._barEl = null;
     this._fmtEl = null;
     this._barTimer = null;
+    this._edgeRailEl = null;
+    this._edgeRailLeaf = null;
     this._pronAudioCache = new Map();
     this._activePronAudio = null;
     this._sparkleTapTimes = [];
     this._boundDocs = new Map();
+    this._codingFileStats = new Map();
+    this._codingTelemetryWarm = false;
     if (this.settings.atelierUnlocked) {
       globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
     }
 
     this.api = {
-      version: this.manifest?.version || "1.12.0",
+      version: this.manifest?.version || "1.16.0",
+      NotetakerCore,
       getSlots: () => this.getVisibleSlots(),
       exportPaletteJSON: () => this.exportPaletteJSON(),
       importPaletteJSON: (p) => this.applyImportedPalette(p),
+      auditPaletteContrast: (opts) => NotetakerCore.auditPaletteContrast(this.settings.slots, opts),
+      suggestAccessibleHex: (hex, bg, ratio) => NotetakerCore.suggestAccessibleHex(hex, bg, ratio),
+      cyclePaletteDockMode: () => this.cyclePaletteDockMode(),
+      openQuickStartModal: (sourceEl, initialTab) => this.openQuickStartModal(sourceEl, initialTab),
+      openSubcodePickerModal: (ed, sourceEl) => this.openSubcodePickerModal(ed, sourceEl),
+      openBatchRecolorModal: (sourceEl) => this.openBatchRecolorModal(sourceEl),
+      openContrastAuditModal: (cb, sourceEl) => this.openContrastAuditModal(cb, sourceEl),
+      getCodingTelemetry: () => this.getCodingTelemetry(),
+      getChronicleLevelReport: (opts) => this.getChronicleLevelReport(opts),
       isAtelierUnlocked: () => this.isAtelierUnlocked(),
       isAtelierShown: () => this.settings.showAtelierThemes !== false,
       unlockAtelierThemes: (opts) => this.unlockAtelierThemes(opts),
       launchLivePlayground: () => this.launchLivePlayground(),
     };
 
+    if (typeof this.addRibbonIcon === "function") {
+      this.addRibbonIcon(
+        "highlighter",
+        "L1 · Taxonomy Note-Taker — 9-Slot Coding Palette & Quick Tools",
+        (evt) => this.openQuickStartModal((evt && evt.currentTarget) || null)
+      );
+    }
+
+    if (typeof installSuiteMultiWindowMenuGuard === "function") {
+      installSuiteMultiWindowMenuGuard(this.app, (this.manifest && this.manifest.id) || "taxonomy-notetaker");
+    }
     this.injectDynamicStyles();
     this.registerCommands();
     this.registerEditorContextMenu();
     this.registerZotLitMenus();
     this.registerFloatingBarEvents();
+    this.registerSubcodePostProcessor();
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshEdgeRail()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.refreshEdgeRail()));
+    if (this.app.vault && typeof this.app.vault.on === "function") {
+      this.registerEvent(this.app.vault.on("modify", (f) => { void this.refreshCodingTelemetryForFile(f); }));
+      this.registerEvent(this.app.vault.on("create", (f) => { void this.refreshCodingTelemetryForFile(f); }));
+      this.registerEvent(this.app.vault.on("delete", (f) => {
+        if (f && f.path) this._codingFileStats.delete(String(f.path));
+      }));
+      this.registerEvent(this.app.vault.on("rename", (f, oldPath) => {
+        if (oldPath) this._codingFileStats.delete(String(oldPath));
+        void this.refreshCodingTelemetryForFile(f);
+      }));
+    }
+    if (this.app.workspace && typeof this.app.workspace.onLayoutReady === "function") {
+      this.app.workspace.onLayoutReady(() => { void this.refreshCodingTelemetryIndex(); });
+    } else {
+      void this.refreshCodingTelemetryIndex();
+    }
+    this.mountEdgeRail();
     this.addSettingTab(new TaxonomyNotetakerSettingTab(this.app, this));
     this.registerWithSuiteRegistry();
   }
@@ -3293,12 +4784,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         id: "taxonomy-notetaker",
         name: "Taxonomy Note-Taker",
         layer: 1,
-        version: this.manifest?.version || "1.12.0",
+        version: this.manifest?.version || "1.16.0",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => ({ source: "taxonomy-notetaker", slots: this.settings.slots }),
         applyPalette: async (payload) => {
           await this.applyImportedPalette(payload);
         },
+        openQuickStartModal: (sourceEl, initialTab) => this.openQuickStartModal(sourceEl, initialTab),
+        getCodingTelemetry: () => this.getCodingTelemetry(),
+        getChronicleLevelReport: (opts) => this.getChronicleLevelReport(opts),
         getActions: () => [
           {
             label: "📊 Interactive Digest",
@@ -3324,12 +4818,31 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   onunload() {
+    this._unloaded = true;
+    if (this._barTimer) { clearTimeout(this._barTimer); this._barTimer = null; }
+    if (this._checkTimer) { clearTimeout(this._checkTimer); this._checkTimer = null; }
+    if (this._aiHoverHideTimer) { clearTimeout(this._aiHoverHideTimer); this._aiHoverHideTimer = null; }
+    if (this._aiFadeTimer) { clearTimeout(this._aiFadeTimer); this._aiFadeTimer = null; }
+    if (typeof dismissActiveWorkspaceMenu === "function") {
+      try { dismissActiveWorkspaceMenu(null, this.app); } catch (_) {}
+    }
+    if (typeof teardownFloatingSuiteDocks === "function") {
+      try { teardownFloatingSuiteDocks(this.app); } catch (_) {}
+    }
+    if (typeof teardownSuiteWorkspaceHistoryIfEmpty === "function") {
+      try { teardownSuiteWorkspaceHistoryIfEmpty(this.app); } catch (_) {}
+    }
+    if (typeof teardownSuiteMultiWindowMenuGuard === "function") {
+      try { teardownSuiteMultiWindowMenuGuard(this.app, (this.manifest && this.manifest.id) || "taxonomy-notetaker"); } catch (_) {}
+    }
     this.unregisterFromSuiteRegistry();
-    this.hideFloatingBar();
+    this.hideFloatingBar({ forceAi: true });
+    this.unmountEdgeRail();
     this.hideAiSpanHoverBar?.();
     this.disarmStickyFormatPainter?.();
     if (this._boundDocs) {
       for (const [doc, cleanups] of Array.from(this._boundDocs.entries())) {
+        try { doc?.defaultView?.speechSynthesis?.cancel?.(); } catch (_) {}
         for (const fn of cleanups) {
           try { fn(); } catch (_) {}
         }
@@ -3338,6 +4851,11 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
       this._boundDocs.clear();
     }
+    try {
+      if (typeof window !== "undefined" && window.speechSynthesis && typeof window.speechSynthesis.cancel === "function") {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
     for (const d of this.getAllWorkspaceDocuments()) {
       try { d.getElementById?.(STYLE_ID)?.remove(); } catch (_) {}
       try { d.getElementById?.(GFONT_ID)?.remove(); } catch (_) {}
@@ -3383,6 +4901,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.settings.softSlot.enabled = this.settings.softSlot.enabled !== false;
     if (!this.settings.palettePresets || typeof this.settings.palettePresets !== "object") {
       this.settings.palettePresets = {};
+    }
+    this.settings.paletteDockMode = NotetakerCore.normalizeDockMode
+      ? NotetakerCore.normalizeDockMode(this.settings.paletteDockMode)
+      : "floating";
+    if (!Array.isArray(this.settings.recentSubcodes)) {
+      this.settings.recentSubcodes = [];
     }
   }
 
@@ -3497,14 +5021,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     );
   }
 
-  async copyTaxonomyCodebookMarkdown() {
+  async copyTaxonomyCodebookMarkdown(anchorEl = null) {
     const md = this.exportTaxonomyCodebookMarkdown();
-    try {
-      await navigator.clipboard.writeText(md);
-      new Notice("Copied Taxonomy Codebook Markdown to clipboard.");
-    } catch (e) {
-      new Notice(`Clipboard error: ${e.message || e}`);
-    }
+    const copied = await copyTextInHostWindow(anchorEl, md);
+    new Notice(copied ? "Copied Taxonomy Codebook Markdown to clipboard." : "Clipboard unavailable.");
     return md;
   }
 
@@ -3708,7 +5228,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   syncGoogleFontLinks(targetDoc = null) {
     const docs = targetDoc ? [targetDoc] : this.getAllWorkspaceDocuments();
     if (!docs.length) return;
-    if (this.settings.googleFontsFallback === false) {
+    if (this.settings.googleFontsFallback !== true) {
       for (const doc of docs) doc?.getElementById?.(GFONT_ID)?.remove();
       return;
     }
@@ -3767,6 +5287,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   // ── Editor resolution (standard Markdown + optional ZotFlow standalone note view) ──
   getActiveEditorAnyView() {
+    const activeEl = (typeof activeDocument !== "undefined" ? activeDocument : document)?.activeElement;
+    const tzsEl = activeEl?.closest?.(".tzs-note-editor");
+    if (tzsEl) {
+      const tzsLeaf = this.findNoteLeafForElement(tzsEl);
+      const tzsEd = tzsLeaf ? this.getEditorApiForLeaf(tzsLeaf) : null;
+      if (tzsEd) return tzsEd;
+    }
     const mdEd = this.app.workspace.activeEditor?.editor;
     if (mdEd) return mdEd;
     const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
@@ -3787,7 +5314,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
     });
     const vt = found?.view?.getViewType?.();
-    return vt === "markdown" || vt === ZF_NOTE_VIEW ? found : null;
+    return vt === "markdown" || vt === ZF_NOTE_VIEW || Boolean(found?.view?.editor?.isZoteroHtmlNote) ? found : null;
   }
 
   getEditorApiForLeaf(leaf) {
@@ -3798,12 +5325,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const ed = v.editor?.editor || v.editor;
       return ed && typeof ed.replaceSelection === "function" ? ed : null;
     }
+    if (v.editor?.isZoteroHtmlNote && typeof v.editor.replaceSelection === "function") {
+      return v.editor;
+    }
     return null;
   }
 
   isZotFlowLeaf(leaf) {
     const target = leaf || this.app.workspace.getMostRecentLeaf?.();
-    return target?.view?.getViewType?.() === ZF_NOTE_VIEW;
+    return target?.view?.getViewType?.() === ZF_NOTE_VIEW || Boolean(target?.view?.editor?.isZoteroHtmlNote);
   }
 
   // ── Markup operations (3-layer composable: Text Color · Highlight · Underline) ──
@@ -3957,7 +5487,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const prefix = groupID && String(groupID) !== "1" && String(groupID) !== "0"
       ? `groups/${encodeURIComponent(String(groupID))}`
       : "users/0";
-    const base = `http://localhost:23119/api/${prefix}`;
+    const zPort = Number(this.app?.plugins?.plugins?.["taxonomy-zotero-sync"]?.settings?.localPort) || 23119;
+    const base = `http://localhost:${zPort}/api/${prefix}`;
     const headers = { "Zotero-Allowed-Request": "1" };
 
     const getJson = async (url) => {
@@ -4127,7 +5658,62 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     });
   }
 
-  async resolvePdfAnnotationsForItem({ libraryID, attachmentKey, parentKey, groupID } = {}) {
+  getZoteroDeskApi() {
+    const g = typeof window !== "undefined" ? window : globalThis;
+    try {
+      const regApi = g?.__researcherSuiteRegistry?.getPlugin?.("taxonomy-zotero-sync");
+      if (regApi && Number(regApi.apiVersion) >= 1) return regApi;
+    } catch (_) {}
+    const directApi = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"]?.api;
+    if (directApi && Number(directApi.apiVersion) >= 1) return directApi;
+    return null;
+  }
+
+  readZoteroDeskAnnotations({ attachmentKey, parentKey, libraryScope, groupID } = {}) {
+    const zdApi = this.getZoteroDeskApi();
+    if (!zdApi) return [];
+    const attUp = String(attachmentKey || "").trim().toUpperCase();
+    const parUp = String(parentKey || "").trim().toUpperCase();
+    if (!attUp && !parUp) return [];
+    try {
+      let raw = [];
+      if (attUp && typeof zdApi.getAllAnnotations === "function") {
+        const all = zdApi.getAllAnnotations() || [];
+        raw = all.filter((r) => r && String(r.attachmentKey || "").toUpperCase() === attUp);
+      } else if (parUp && typeof zdApi.getAnnotationsForItem === "function") {
+        const scope = libraryScope || (groupID && String(groupID) !== "0" ? `groups/${groupID}` : undefined);
+        raw = zdApi.getAnnotationsForItem(parUp, scope) || [];
+      }
+      return raw.map((r) => {
+        const pageStr = String(r.pageLabel || "").trim();
+        const grp = r.groupId || (String(r.libraryScope || "").startsWith("groups/") ? String(r.libraryScope).slice(7) : null);
+        return {
+          key: r.annotationKey || r.key || "",
+          groupID: grp || null,
+          data: {
+            key: r.annotationKey || r.key || "",
+            parentItem: r.attachmentKey || "",
+            annotationType: r.annotationType || "highlight",
+            annotationText: r.text || "",
+            annotationComment: r.comment || "",
+            annotationColor: r.color || r.sourceColor || "",
+            annotationPageLabel: pageStr,
+            annotationPosition: r.position || null,
+            annotationSortIndex: `${(pageStr || "0").padStart(6, "0")}|${r.annotationKey || ""}`,
+          },
+        };
+      });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async resolvePdfAnnotationsForItem({ libraryID, attachmentKey, parentKey, groupID, libraryScope } = {}) {
+    const zdAnns = this.readZoteroDeskAnnotations({ attachmentKey, parentKey, libraryScope, groupID });
+    if (zdAnns.length) {
+      const grp = groupID || (libraryScope && String(libraryScope).startsWith("groups/") ? String(libraryScope).slice(7) : null);
+      return extractZotLitAnnotationsToItems(zdAnns, this.settings.slots, this.settings.softSlot, grp || null);
+    }
     const zfAnns = await this.readZotFlowPdfAnnotations({ libraryID, attachmentKey, parentKey });
     if (zfAnns.length) {
       const libNum = Number(zfAnns[0]?.libraryID || libraryID || this.getDefaultZoteroLibraryId());
@@ -4160,17 +5746,20 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
                 new Notice("No PDF annotations found in ZotFlow cache or local Zotero for this item.");
                 return;
               }
-              new TaxonomyDigestModal(this.app, this, parsed.key, [], null, {
-                pdfItems,
-                initialSource: "pdf",
-                zCtx: {
-                  mode: "zotero",
-                  libraryID: parsed.groupID ? String(parsed.groupID) : String(this.getDefaultZoteroLibraryId() || ""),
-                  key: parsed.key,
-                  attachmentOnly: false,
-                  title: parsed.key,
-                },
-              }).open();
+              openModalInHostDoc(
+                new TaxonomyDigestModal(this.app, this, parsed.key, [], null, {
+                  pdfItems,
+                  initialSource: "pdf",
+                  zCtx: {
+                    mode: "zotero",
+                    libraryID: parsed.groupID ? String(parsed.groupID) : String(this.getDefaultZoteroLibraryId() || ""),
+                    key: parsed.key,
+                    attachmentOnly: false,
+                    title: parsed.key,
+                  },
+                }),
+                null
+              );
             });
         });
       })
@@ -4195,10 +5784,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
                 new Notice("No text or comments found in the selected ZotLit annotation(s).");
                 return;
               }
-              new TaxonomyDigestModal(this.app, this, "ZotLit Annotations", [], null, {
-                pdfItems,
-                initialSource: "pdf",
-              }).open();
+              openModalInHostDoc(
+                new TaxonomyDigestModal(this.app, this, "ZotLit Annotations", [], null, {
+                  pdfItems,
+                  initialSource: "pdf",
+                }),
+                null
+              );
             });
         });
       })
@@ -4210,6 +5802,36 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
     const viewType = leafView?.getViewType?.();
 
+    if (viewType === TZS_PDF_VIEW) {
+      const st = (typeof leafView.getState === "function" ? leafView.getState() : null) || leafView.state || {};
+      const attachmentKey = String(st.attachmentKey || "").trim().toUpperCase();
+      const parentKey = String(st.parentKey || "").trim().toUpperCase();
+      const libraryScope = String(st.libraryScope || "users/0").trim() || "users/0";
+      const groupID = /^groups\/(\d+)$/i.exec(libraryScope)?.[1] || "";
+      const title =
+        String(st.title || st.filename || (typeof leafView.getDisplayText === "function" ? leafView.getDisplayText() : "") || "PDF Annotations");
+      const pdfItems = await this.resolvePdfAnnotationsForItem({ attachmentKey, parentKey, libraryScope, groupID });
+      openModalInHostDoc(
+        new TaxonomyDigestModal(this.app, this, title, [], null, {
+          pdfItems,
+          initialSource: "pdf",
+          zCtx: (attachmentKey || parentKey)
+            ? {
+                mode: "zotero",
+                libraryID: groupID || "",
+                libraryScope,
+                key: attachmentKey || parentKey,
+                parentKey,
+                attachmentOnly: Boolean(attachmentKey),
+                title,
+              }
+            : null,
+        }),
+        leafView?.contentEl || leafView?.containerEl || null
+      );
+      return;
+    }
+
     if (viewType === ZF_READER_VIEW) {
       const st = typeof leafView.getState === "function" ? leafView.getState() : leafView.readerState;
       const libraryID = Number(st?.libraryID || leafView.attachmentItem?.libraryID);
@@ -4217,11 +5839,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       const title =
         (typeof leafView.getDisplayText === "function" && leafView.getDisplayText()) || "PDF Annotations";
       const pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID, attachmentKey });
-      new TaxonomyDigestModal(this.app, this, title, [], null, {
-        pdfItems,
-        initialSource: "pdf",
-        zCtx: attachmentKey ? { mode: "zotero", libraryID: String(libraryID || ""), key: attachmentKey, attachmentOnly: true, title } : null,
-      }).open();
+      openModalInHostDoc(
+        new TaxonomyDigestModal(this.app, this, title, [], null, {
+          pdfItems,
+          initialSource: "pdf",
+          zCtx: attachmentKey ? { mode: "zotero", libraryID: String(libraryID || ""), key: attachmentKey, attachmentOnly: true, title } : null,
+        }),
+        leafView?.contentEl || leafView?.containerEl || null
+      );
       return;
     }
 
@@ -4244,7 +5869,35 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     let pdfItems = [];
     let resolvedZCtx = null;
     let citekey = "";
-    if (viewType === ZF_NOTE_VIEW && leafView?.noteItem?.parentItem) {
+    if (viewType === TZS_NOTE_VIEW) {
+      const ns = leafView.noteState || (typeof leafView.getState === "function" ? leafView.getState() : null) || leafView.state || {};
+      let libraryScope = String(ns.libraryScope || "").trim();
+      let parentKey = String(ns.parentKey || "").trim().toUpperCase();
+      if (!parentKey && ns.parentItemId) {
+        const mPid = /^((?:users|groups)\/\d+):([A-Z0-9]{8})$/i.exec(String(ns.parentItemId).trim());
+        if (mPid) {
+          if (!libraryScope) libraryScope = mPid[1];
+          parentKey = mPid[2].toUpperCase();
+        }
+      }
+      if (!parentKey) {
+        const zdApi = this.getZoteroDeskApi();
+        if (zdApi && typeof zdApi.getAllNotes === "function") {
+          const allNotes = zdApi.getAllNotes() || [];
+          const hit = allNotes.find((n) => (ns.noteId && n.id === ns.noteId) || (ns.key && String(n.key || "").toUpperCase() === String(ns.key).toUpperCase()));
+          if (hit) {
+            if (!libraryScope) libraryScope = String(hit.libraryScope || "users/0");
+            if (hit.parentKey) parentKey = String(hit.parentKey).toUpperCase();
+          }
+        }
+      }
+      if (!libraryScope) libraryScope = "users/0";
+      const groupID = /^groups\/(\d+)$/i.exec(libraryScope)?.[1] || "";
+      if (parentKey) {
+        resolvedZCtx = { mode: "zotero", libraryID: groupID || "", libraryScope, key: parentKey, attachmentOnly: false, title };
+        pdfItems = await this.resolvePdfAnnotationsForItem({ parentKey, libraryScope, groupID });
+      }
+    } else if (viewType === ZF_NOTE_VIEW && leafView?.noteItem?.parentItem) {
       const ni = leafView.noteItem;
       const libVal = Number(ni.libraryID || this.getDefaultZoteroLibraryId());
       const pKey = String(ni.parentItem).trim();
@@ -4263,10 +5916,26 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         citekey = leafView.file.basename.slice(1);
       }
       const zKey = fm && String(fm["zotero-key"] || fm["item-key"] || fm["zotero_key"] || "").trim();
+      const zLib = fm && fm["zotero-library"] ? String(fm["zotero-library"]).trim() : "";
+      const zGrp = fm && fm["zotero-group-id"] !== undefined ? String(fm["zotero-group-id"]).trim() : "";
+      const libraryScope = zLib || (zGrp ? `groups/${zGrp}` : "");
+      const groupID = zGrp || (zLib.startsWith("groups/") ? zLib.slice(7) : "");
       const libId = fm && fm["library-id"] != null ? Number(fm["library-id"]) : this.getDefaultZoteroLibraryId();
       if (zKey && /^[A-Z0-9]{8}$/i.test(zKey)) {
-        resolvedZCtx = { mode: "zotero", libraryID: Number.isFinite(libId) ? String(libId) : "", key: zKey.toUpperCase(), attachmentOnly: false, title };
-        pdfItems = await this.resolvePdfAnnotationsForItem({ libraryID: libId, parentKey: zKey });
+        resolvedZCtx = {
+          mode: "zotero",
+          libraryID: groupID || (Number.isFinite(libId) ? String(libId) : ""),
+          libraryScope: libraryScope || "",
+          key: zKey.toUpperCase(),
+          attachmentOnly: false,
+          title,
+        };
+        pdfItems = await this.resolvePdfAnnotationsForItem({
+          libraryID: libId,
+          parentKey: zKey,
+          groupID: groupID || null,
+          libraryScope: libraryScope || undefined,
+        });
       } else {
         // Fallback: inspect ZotLit / ZotFlow PDF links in note body
         const allLinks = [...(cache?.links || []), ...(cache?.embeds || [])];
@@ -4299,13 +5968,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     const initialSource = !noteItems.length && pdfItems.length ? "pdf" : "note";
-    new TaxonomyDigestModal(this.app, this, title, noteItems, ed, {
-      pdfItems,
-      initialSource,
-      sourceFile: leafView?.file || null,
-      zCtx: resolvedZCtx,
-      citekey,
-    }).open();
+    openModalInHostDoc(
+      new TaxonomyDigestModal(this.app, this, title, noteItems, ed, {
+        pdfItems,
+        initialSource,
+        sourceFile: leafView?.file || null,
+        zCtx: resolvedZCtx,
+        citekey,
+      }),
+      leafView?.contentEl || leafView?.containerEl || null
+    );
   }
 
   async exportDigestAsVisualBook({ title = "Taxonomy Digest", items = [], sourceFile = null, zCtx = null, citekey = "" } = {}) {
@@ -4328,7 +6000,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     // 2. Built-in zero-dependency Excalidraw Bento fallback (works without Taxonomy Triage)
-    const isLight = typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light");
+    const hostDoc =
+      (typeof activeDocument !== "undefined" && activeDocument) ||
+      (typeof document !== "undefined" ? document : null);
+    const isLight = Boolean(hostDoc && hostDoc.body?.classList?.contains?.("theme-light"));
     const rendered = buildStandaloneExcalidrawBento(title, groups, {
       theme: isLight ? "light" : "dark",
       sourceNotePath: sourceFile?.path || "",
@@ -4400,8 +6075,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     new Notice("Inserted Taxonomy Palette legend table.");
   }
 
-  getActiveThemeForCard() {
-    return document.body?.classList?.contains("theme-light") ? "light" : "dark";
+  getActiveThemeForCard(sourceEl = null) {
+    const hostDoc =
+      (sourceEl && sourceEl.ownerDocument) ||
+      (typeof activeDocument !== "undefined" && activeDocument) ||
+      (typeof document !== "undefined" ? document : null);
+    return hostDoc?.body?.classList?.contains("theme-light") ? "light" : "dark";
   }
 
   insertBlockAfterSelectionOrCursor(ed, blockText) {
@@ -4523,7 +6202,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
     const clean = stripColorMarkup(sel).trim();
     const hex = validHex(this.settings.headwordColor, "#2EA8E5");
-    ed.replaceSelection(`<span class="onenote-headword-lg" style="color: ${hex}">${clean}</span> `);
+    ed.replaceSelection(`<span class="tnt-headword-lg onenote-headword-lg" style="color: ${hex}">${clean}</span> `);
   }
 
   clearFormattingColors(editor) {
@@ -4579,7 +6258,6 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this.addCommand({
         id: `taxonomy-text-${def.id}`,
         name: `Taxonomy Text Color (${num}): ${def.emoji} ${def.name}`,
-        hotkeys: [{ modifiers: ["Alt"], key: num }],
         callback: () => this.applyTextColor(null, this.settings.slots[i].hex),
       });
       this.addCommand({
@@ -4596,111 +6274,103 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     this.addCommand({
       id: "taxonomy-text-soft-gray",
-      name: "Taxonomy Text Color: ● Default Soft Gray",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "8" }],
+      name: "Apply text color: ● default soft gray",
       callback: () => this.applyTextColor(null, this.settings.softSlot.hex),
     });
 
     this.addCommand({
       id: "taxonomy-headword-large",
-      name: "Taxonomy Headword: 🔤 Format Selected Word as Large Headword (No Underline)",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "5" }],
+      name: "Format selected word as large headword (no underline)",
       callback: () => this.applyHeadword(null),
     });
 
     this.addCommand({
       id: "taxonomy-clear-all",
-      name: "Taxonomy Color: 🧹 Clear Inline Color, Highlight & Colored Underline",
-      hotkeys: [{ modifiers: ["Alt"], key: "0" }],
+      name: "Clear inline color, highlight, and colored underline",
       callback: () => this.clearFormattingColors(null),
     });
 
     this.addCommand({
       id: "taxonomy-clear-highlight",
-      name: "Taxonomy Highlight: Clear Background Highlight Only (Preserve Text Color)",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "0" }],
+      name: "Clear background highlight only (preserve text color)",
       callback: () => this.clearHighlightOnly(null),
     });
 
     this.addCommand({
       id: "taxonomy-repeat-last",
-      name: "Taxonomy: ↻ Repeat Last Applied Color, Highlight, or Underline",
-      hotkeys: [{ modifiers: ["Alt"], key: "r" }],
+      name: "Repeat last applied color, highlight, or underline",
       callback: () => this.repeatLastStyle(null),
     });
 
     this.addCommand({
       id: "taxonomy-sticky-format-painter",
-      name: "Taxonomy: 🖌️ Toggle Sticky Format Painter (Auto-Apply Last Style on Select)",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "r" }],
+      name: "Toggle sticky format painter",
       callback: () => this.toggleStickyFormatPainter(),
     });
 
     this.addCommand({
       id: "taxonomy-cycle-mode",
-      name: "Taxonomy: Cycle Floating Palette Mode (Text → Highlight → Underline)",
-      hotkeys: [{ modifiers: ["Alt"], key: "m" }],
+      name: "Cycle floating palette mode (text, highlight, underline)",
       callback: () => this.cycleFloatingBarMode(),
     });
 
     this.addCommand({
       id: "taxonomy-open-floating-palette",
-      name: "Taxonomy: 🎨 Open Floating Palette at Cursor (No Selection Needed)",
-      hotkeys: [{ modifiers: ["Alt"], key: "p" }],
+      name: "Open floating palette at cursor",
       callback: () => this.openFloatingBarAtCursor(),
     });
 
     this.addCommand({
       id: "taxonomy-extract-digest",
-      name: "Taxonomy: 📊 Extract & Filter Coded Passages (Note / PDF)",
+      name: "Extract and filter coded passages (note or PDF)",
       callback: () => this.openTaxonomyDigest(null),
     });
 
     this.addCommand({
       id: "taxonomy-insert-legend",
-      name: "Taxonomy: Insert Semantic Palette Legend Table",
+      name: "Insert semantic palette legend table",
       callback: () => this.insertPaletteLegend(null),
     });
 
     this.addCommand({
       id: "taxonomy-insert-summary-card-svg",
-      name: "Taxonomy: 🖼️ Insert Visual Taxonomy Summary Card (Compact SVG)",
+      name: "Insert visual summary card (compact SVG)",
       callback: () => this.insertTaxonomyCard(null, "summary-svg"),
     });
 
     this.addCommand({
       id: "taxonomy-insert-summary-boxes-md",
-      name: "Taxonomy: 📝 Insert Visual Taxonomy Summary Boxes (Markdown)",
+      name: "Insert visual summary boxes (Markdown)",
       callback: () => this.insertTaxonomyCard(null, "summary-boxes"),
     });
 
     this.addCommand({
       id: "taxonomy-insert-key-card-svg",
-      name: "Taxonomy: 🎨 Insert Compact Taxonomy Color Key Card (SVG)",
+      name: "Insert compact color key card (SVG)",
       callback: () => this.insertTaxonomyCard(null, "key-svg"),
     });
 
     this.addCommand({
       id: "taxonomy-export-codebook-md",
-      name: "Taxonomy: 📄 Save Shareable Taxonomy Codebook (.md)",
+      name: "Save shareable taxonomy codebook (.md)",
       callback: () => this.saveTaxonomyCodebookToVault(),
     });
 
     this.addCommand({
       id: "taxonomy-copy-codebook-md",
-      name: "Taxonomy: 📋 Copy Taxonomy Codebook Markdown",
+      name: "Copy taxonomy codebook Markdown",
       callback: () => this.copyTaxonomyCodebookMarkdown(),
     });
 
     this.addCommand({
       id: "taxonomy-import-shared",
-      name: "Taxonomy: 📂 Import Shared Taxonomy (.md / Pack / JSON)…",
-      callback: () => new PaletteImportModal(this.app, this, null).open(),
+      name: "Import shared taxonomy (.md, pack, or JSON)",
+      callback: () => openModalInHostDoc(new PaletteImportModal(this.app, this, null), null),
     });
 
     this.addCommand({
       id: "taxonomy-pronounce-selection",
-      name: "🔊 Pronounce Selected Word / Phrase (Studio Audio)",
+      name: "Pronounce selected word or phrase",
       callback: () => {
         const ed = this.getActiveEditorAnyView();
         const sel = cleanPronounceText(stripColorMarkup(ed?.getSelection?.() || ""));
@@ -4711,7 +6381,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     this.addCommand({
       id: "taxonomy-ai-zing-selection",
-      name: "Taxonomy: ✨ AI Zing Selected Paragraph (Semantic Highlight)",
+      name: "AI Zing selected paragraph (semantic highlight)",
       callback: () => {
         const ed = this.getActiveEditorAnyView();
         if (!ed || !(ed.getSelection?.() || "").trim()) {
@@ -4727,34 +6397,60 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     this.addCommand({
       id: "taxonomy-open-live-playground",
-      name: "Taxonomy: 🧪 Try 60-Second Live Playground (CC-BY Sandbox Note)",
+      name: "Try 60-second live playground (sandbox note)",
       callback: () => this.launchLivePlayground(),
     });
 
     this.addCommand({
       id: "taxonomy-quick-start-guide",
-      name: "Taxonomy: ? Open 60-Second Quick Start Guide",
-      callback: () => new TaxonomyQuickStartModal(this.app, this).open(),
+      name: "Open 60-second quick guide",
+      callback: () => this.openQuickStartModal(this._barEl || this._edgeRailEl || null),
     });
 
     this.addCommand({
       id: "taxonomy-unlock-atelier-epoche",
-      name: "Taxonomy: ✨ Epoché — Toggle / Unlock Atelier Collector Themes",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "e" }],
+      name: "Epoché: toggle or unlock Atelier collector themes",
       callback: () => {
-        const target = this._barEl || this._aiBarEl || (typeof document !== "undefined" ? document.querySelector(".tnt-suite-strip") : null);
+        const hostDoc =
+          (typeof activeDocument !== "undefined" && activeDocument) ||
+          (typeof document !== "undefined" ? document : null);
+        const target = this._barEl || this._aiBarEl || (hostDoc ? hostDoc.querySelector(".tnt-suite-strip") : null);
         this.unlockAtelierThemes({ targetEl: target });
       },
     });
 
     this.addCommand({
       id: "taxonomy-ai-clear-selection",
-      name: "Taxonomy: 🧹 Clear [AI] Semantic Highlights in Selection",
+      name: "Clear [AI] semantic highlights in selection",
       callback: () => {
         const ed = this.getActiveEditorAnyView();
         if (!ed) return;
         this.clearAiHighlightsInSelection(ed);
       },
+    });
+
+    this.addCommand({
+      id: "insert-subcode-chip",
+      name: "Insert hierarchical #subcode chip",
+      callback: () => this.openSubcodePickerModal(this.getActiveEditorAnyView()),
+    });
+
+    this.addCommand({
+      id: "cycle-palette-dock-mode",
+      name: "Cycle palette dock mode (floating, left rail, right rail)",
+      callback: () => this.cyclePaletteDockMode(),
+    });
+
+    this.addCommand({
+      id: "batch-recolor-taxonomy",
+      name: "Batch recolor taxonomy highlights (preview first)",
+      callback: () => this.openBatchRecolorModal(),
+    });
+
+    this.addCommand({
+      id: "audit-palette-contrast",
+      name: "Audit palette contrast (WCAG 2.1 AA/AAA)",
+      callback: () => this.openContrastAuditModal(),
     });
   }
 
@@ -5033,6 +6729,12 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
         menu.addItem((item) =>
           item
+            .setTitle("🏷️ Insert #subcode Chip…")
+            .onClick(() => this.openSubcodePickerModal(editor))
+        );
+
+        menu.addItem((item) =>
+          item
             .setTitle("🧹 Clear Color, Highlight & Underline (Alt+0)")
             .onClick(() => this.clearFormattingColors(editor))
         );
@@ -5239,16 +6941,29 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
     const html = this.markdownToZoteroHtml(text);
     const plain = stripColorMarkup(text);
+    const hostDoc =
+      ed?.cm?.dom?.ownerDocument ||
+      (typeof activeDocument !== "undefined" && activeDocument) ||
+      (typeof document !== "undefined" ? document : null);
+    const hostWin = hostDoc?.defaultView || (typeof window !== "undefined" ? window : null);
+    const CItem = hostWin?.ClipboardItem || (typeof ClipboardItem === "function" ? ClipboardItem : null);
+    const BlobCtor = hostWin?.Blob || (typeof Blob === "function" ? Blob : null);
     try {
-      if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/html": new Blob([html], { type: "text/html" }),
-            "text/plain": new Blob([plain], { type: "text/plain" }),
-          }),
-        ]);
-      } else {
-        await navigator.clipboard.writeText(html);
+      let wroteRich = false;
+      if (CItem && BlobCtor && hostWin?.navigator?.clipboard?.write) {
+        try {
+          await hostWin.navigator.clipboard.write([
+            new CItem({
+              "text/html": new BlobCtor([html], { type: "text/html" }),
+              "text/plain": new BlobCtor([plain], { type: "text/plain" }),
+            }),
+          ]);
+          wroteRich = true;
+        } catch (_) {}
+      }
+      if (!wroteRich) {
+        const ok = await copyTextInHostWindow(hostDoc, html);
+        if (!ok) throw new Error("Clipboard unavailable");
       }
       new Notice(`📋 Copied ${sel.trim() ? "selection" : "note"} for Zotero (all highlights, colors & underlines preserved!).`);
     } catch (e) {
@@ -5306,6 +7021,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     if (this._barEl) {
       this._barEl.remove();
       this._barEl = null;
+    }
+    if (this._aaOrbEl) {
+      this._aaOrbEl.remove();
+      this._aaOrbEl = null;
     }
     this.hideAiBar({ force: forceAi });
   }
@@ -5377,6 +7096,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   showFloatingBar(ed, cmView, noteLeaf, { forceRect = null } = {}) {
     this.hideFloatingBar();
+    this.hideAiSpanHoverBar();
     const { doc, win } = this.getTargetDocWin(cmView?.dom || noteLeaf);
     if (!doc || !doc.body || !win) return;
     const rect = forceRect || this.getSelectionRect(cmView);
@@ -5764,15 +7484,63 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
     const vp = getEditorViewport();
 
+    const setObsTip = (el, text, pos = "top") => {
+      el.removeAttribute("title");
+      el.setAttribute("aria-label", text);
+      el.setAttribute("data-tooltip-position", pos);
+    };
+
+    const cmdsRef = this.app?.commands?.commands || {};
+    const hasCcCmd = Boolean(cmdsRef["taxonomy-pdf-triage:open-command-center"]);
+    const aaOrb = doc.createElement("button");
+    aaOrb.type = "button";
+    aaOrb.className = "tnt-aa-float-orb";
+    appendSafeTntLogoSvg(aaOrb, renderAporiaAtelierEmblemSVG(getTntUiTheme(), 20));
+    setObsTip(
+      aaOrb,
+      hasCcCmd ? "Aporia Atelier · Open Command Center" : "Aporia Atelier · Open Quick Start Guide",
+      "top"
+    );
+    aaOrb.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    aaOrb.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideFloatingBar({ forceAi: true });
+      const liveCmds = this.app?.commands?.commands || {};
+      if (liveCmds["taxonomy-pdf-triage:open-command-center"]) {
+        this.app.commands.executeCommandById("taxonomy-pdf-triage:open-command-center");
+      } else if (liveCmds["taxonomy-notetaker:taxonomy-quick-start-guide"]) {
+        this.app.commands.executeCommandById("taxonomy-notetaker:taxonomy-quick-start-guide");
+      }
+    });
+
     const reposition = () => {
       const bw = bar.offsetWidth || 360;
       const bh = bar.offsetHeight || 32;
+      const orbW = aaOrb.offsetWidth || 32;
+      const orbH = aaOrb.offsetHeight || 32;
+      const orbGap = 7;
       const vpW = Math.max(120, vp.right - vp.left);
       const isTallOrAll =
         rect.top < vp.minTop + 34 &&
         (rect.bottom > vp.maxBottom - 44 || rect.height > (vp.maxBottom - vp.minTop) * 0.65);
       const centerX = isTallOrAll ? vp.left + vpW / 2 - bw / 2 : rect.left + rect.width / 2 - bw / 2;
-      const left = Math.max(vp.left, Math.min(vp.right - bw, centerX));
+      const rawLeft = Math.max(vp.left, Math.min(vp.right - bw, centerX));
+      const winW = win.innerWidth || window.innerWidth || 1200;
+      let left = Math.max(8, Math.min(winW - bw - 8, rawLeft));
+      let orbLeft = left + bw + orbGap;
+      if (orbLeft + orbW > winW - 8) {
+        const shiftedLeft = Math.max(8, winW - 8 - orbW - orbGap - bw);
+        if (shiftedLeft + bw + orbGap + orbW <= winW - 8) {
+          left = shiftedLeft;
+          orbLeft = left + bw + orbGap;
+        } else {
+          orbLeft = Math.max(8, left - orbGap - orbW);
+        }
+      }
       let top = rect.top - bh - 8;
       if (top < vp.minTop) {
         // When AI Zing bar is also active (or Ctrl+A fills viewport), dock Manual Bar cleanly at top
@@ -5781,19 +7549,15 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       }
       bar.style.left = `${Math.round(left)}px`;
       bar.style.top = `${Math.round(top)}px`;
-    };
-
-    const setObsTip = (el, text, pos = "top") => {
-      el.removeAttribute("title");
-      el.setAttribute("aria-label", text);
-      el.setAttribute("data-tooltip-position", pos);
+      aaOrb.style.left = `${Math.round(orbLeft)}px`;
+      aaOrb.style.top = `${Math.round(top + (bh - orbH) / 2)}px`;
     };
 
     const renderContents = () => {
       closeFmt();
       closeCardPop();
       bar.textContent = "";
-      const layout = computeFloatingBarLayout(this.settings);
+      const layout = computeFloatingBarLayout(this.settings, { viewportWidth: vp.right - vp.left });
       if (layout.isEmpty) {
         return false;
       }
@@ -5802,6 +7566,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.settings.floatingBarMode = mode;
       }
       const showDigits = !!this.settings.showDigits;
+      bar.classList.toggle("is-two-row", Boolean(layout.twoRow));
+
+      const swatchHost = layout.twoRow ? doc.createElement("div") : bar;
+      const ctrlHost = layout.twoRow ? doc.createElement("div") : bar;
+      if (layout.twoRow) {
+        swatchHost.className = "tnt-bar-row tnt-bar-row-swatches";
+        ctrlHost.className = "tnt-bar-row tnt-bar-row-controls";
+      }
 
       // Segmented mode switcher (hidden automatically when only 1 or 0 modes are enabled)
       if (layout.showModeSwitcher) {
@@ -5830,7 +7602,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           });
           modes.appendChild(mb);
         }
-        bar.appendChild(modes);
+        ctrlHost.appendChild(modes);
       }
 
       // Visible semantic color swatches (truncated to user-checked colors only!)
@@ -5873,7 +7645,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           }
           this.hideFloatingBar();
         });
-        bar.appendChild(dot);
+        swatchHost.appendChild(dot);
       }
 
       // Soft gray dot in Text mode (only if enabled; separator only if numeric swatches preceded it)
@@ -5881,7 +7653,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (layout.showSoftSep) {
           const sepSoft = doc.createElement("span");
           sepSoft.className = "tnt-sep";
-          bar.appendChild(sepSoft);
+          swatchHost.appendChild(sepSoft);
         }
         const soft = this.settings.softSlot;
         const softHex = validHex(soft.hex, "#B0B4BC");
@@ -5896,14 +7668,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           this.applyTextColor(ed, softHex);
           this.hideFloatingBar();
         });
-        bar.appendChild(softDot);
+        swatchHost.appendChild(softDot);
       }
 
       // Optional tools separator (ONLY when at least 1 tool is enabled AND preceded by modes/swatches!)
-      if (layout.showToolsSep) {
+      if (layout.twoRow ? layout.showRow2Sep : layout.showToolsSep) {
         const sep = doc.createElement("span");
         sep.className = "tnt-sep";
-        bar.appendChild(sep);
+        ctrlHost.appendChild(sep);
       }
 
       if (layout.tools.includes("format")) {
@@ -5917,7 +7689,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           e.stopPropagation();
           openFmt(aaBtn);
         });
-        bar.appendChild(aaBtn);
+        ctrlHost.appendChild(aaBtn);
       }
 
       if (layout.tools.includes("headword")) {
@@ -5932,7 +7704,22 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           this.applyHeadword(ed);
           this.hideFloatingBar();
         });
-        bar.appendChild(hwBtn);
+        ctrlHost.appendChild(hwBtn);
+      }
+
+      if (layout.tools.includes("subcode")) {
+        const subBtn = doc.createElement("button");
+        subBtn.type = "button";
+        subBtn.className = "tnt-action tnt-subcode-btn";
+        subBtn.textContent = "#";
+        setObsTip(subBtn, "Insert Hierarchical #subcode Chip", "top");
+        subBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.hideFloatingBar();
+          this.openSubcodePickerModal(ed, subBtn);
+        });
+        ctrlHost.appendChild(subBtn);
       }
 
       if (layout.tools.includes("clear")) {
@@ -5947,7 +7734,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           this.clearFormattingColors(ed);
           this.hideFloatingBar();
         });
-        bar.appendChild(clrBtn);
+        ctrlHost.appendChild(clrBtn);
       }
 
       if (layout.tools.includes("card")) {
@@ -5961,7 +7748,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           e.stopPropagation();
           openCardPop(cardBtn);
         });
-        bar.appendChild(cardBtn);
+        ctrlHost.appendChild(cardBtn);
       }
 
       if (layout.tools.includes("pronounce")) {
@@ -5976,15 +7763,35 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           const sel = cleanPronounceText(stripColorMarkup(ed.getSelection() || ""));
           if (sel) this.playWordPronunciation(sel, pronBtn);
         });
-        bar.appendChild(pronBtn);
+        ctrlHost.appendChild(pronBtn);
+      }
+
+      const dockBtn = doc.createElement("button");
+      dockBtn.type = "button";
+      dockBtn.className = "tnt-action tnt-dock-btn";
+      dockBtn.textContent = "⫤";
+      setObsTip(dockBtn, "Dock Palette as Vertical Edge Rail (Left / Right / Floating)", "top");
+      dockBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.hideFloatingBar();
+        this.cyclePaletteDockMode();
+      });
+      ctrlHost.appendChild(dockBtn);
+
+      if (layout.twoRow) {
+        bar.appendChild(swatchHost);
+        bar.appendChild(ctrlHost);
       }
       return true;
     };
 
     if (!renderContents()) return;
     doc.body.appendChild(bar);
+    doc.body.appendChild(aaOrb);
     reposition();
     this._barEl = bar;
+    this._aaOrbEl = aaOrb;
 
     // Below-selection AI Semantic Highlighting ("Zing") Strip — passively unlocked when Taxonomy Triage >= 1.8.0 is installed
     if (willShowAiBar) {
@@ -6520,7 +8327,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     const includeTooltips = this.settings.aiIncludeTooltips !== false;
     const permitLayeringOnManual =
       overrides?.permitLayeringOnManual != null ? Boolean(overrides.permitLayeringOnManual) : !!this.settings.aiPermitLayering;
-    const isZfNote = noteLeaf?.view?.getViewType?.() === ZF_NOTE_VIEW;
+    const isZfNote = noteLeaf?.view?.getViewType?.() === ZF_NOTE_VIEW || Boolean(noteLeaf?.view?.editor?.isZoteroHtmlNote);
     const fmtPref = this.settings.highlightFormat || "auto";
     const highlightFormat = fmtPref === "span" || (fmtPref === "auto" && isZfNote) ? "span" : "mark";
 
@@ -6723,6 +8530,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   showReadingPronouncePill(text, rect, ref = null) {
     this.hideFloatingBar();
+    this.hideAiSpanHoverBar();
     const { doc, win } = this.getTargetDocWin(ref);
     if (!rect || !text || !doc || !doc.body || !win) return;
     const bar = doc.createElement("div");
@@ -6765,6 +8573,32 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this._aiHoverEl.remove();
       this._aiHoverEl = null;
     }
+    this._aiHoverTargetEl = null;
+    this._aiHoverAnchorRect = null;
+    this._aiHoverLastPtr = null;
+  }
+
+  isPointerInHoverCorridor(clientX, clientY, pad = 16) {
+    if (!this._aiHoverEl || !this._aiHoverEl.isConnected || !this._aiHoverAnchorRect) return false;
+    if (typeof clientX !== "number" || typeof clientY !== "number") return false;
+    const br = this._aiHoverEl.getBoundingClientRect();
+    const ar = this._aiHoverAnchorRect;
+    const minX = Math.min(br.left, ar.left) - pad;
+    const maxX = Math.max(br.right, ar.right) + pad;
+    const minY = Math.min(br.top, ar.top) - pad;
+    const maxY = Math.max(br.bottom, ar.bottom) + pad;
+    return clientX >= minX && clientX <= maxX && clientY >= minY && clientY <= maxY;
+  }
+
+  scheduleAiHoverHide(delayMs = 550) {
+    if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
+    this._aiHoverHideTimer = window.setTimeout(() => {
+      this._aiHoverHideTimer = null;
+      if (this._aiHoverLastPtr && this.isPointerInHoverCorridor(this._aiHoverLastPtr.x, this._aiHoverLastPtr.y, 12)) {
+        return;
+      }
+      this.hideAiSpanHoverBar();
+    }, delayMs);
   }
 
   applySpanEditUndoable(editor, span, mode, targetSlot = null) {
@@ -6817,7 +8651,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     return outermost;
   }
 
-  showAiSpanHoverBar(domEl) {
+  showAiSpanHoverBar(domEl, ptrEvt = null) {
     const { doc, win } = this.getTargetDocWin(domEl);
     if (!domEl || !doc || !doc.body || !win) return;
     if (this._aiHoverHideTimer) {
@@ -6825,6 +8659,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this._aiHoverHideTimer = null;
     }
     const outerEl = this.findOutermostHighlightElement(domEl) || domEl;
+    if (this._aiHoverEl && this._aiHoverEl.isConnected && this._aiHoverTargetEl === outerEl) {
+      return;
+    }
     const spanText = String(outerEl.textContent || "").trim();
     if (!spanText) return;
     const isAiDom =
@@ -6832,25 +8669,59 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       Boolean(outerEl.querySelector?.('[data-tnt-ai="1"]'));
     this.hideAiSpanHoverBar();
 
-    const rect = outerEl.getBoundingClientRect();
-    if (!rect || (rect.width === 0 && rect.height === 0)) return;
+    // Pick the exact hovered line rect on multi-line highlights so the bar appears right next to the pointer (not 120px above!)
+    const lineRects = typeof outerEl.getClientRects === "function"
+      ? Array.from(outerEl.getClientRects()).filter((r) => r && r.width > 0 && r.height > 0)
+      : [];
+    let rect = outerEl.getBoundingClientRect();
+    if (lineRects.length > 0) {
+      const py = ptrEvt && typeof ptrEvt.clientY === "number" ? ptrEvt.clientY : null;
+      if (py !== null) {
+        let best = lineRects[0];
+        let bestDist = Infinity;
+        for (const lr of lineRects) {
+          const dist = py >= lr.top && py <= lr.bottom ? 0 : Math.min(Math.abs(py - lr.top), Math.abs(py - lr.bottom));
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = lr;
+          }
+        }
+        rect = best;
+      } else {
+        rect = lineRects[0];
+      }
+    }
+    if (!rect || (rect.width === 0 && rect.height === 0) || rect.bottom < 0 || rect.top > win.innerHeight) return;
+
+    // Detect current slot hex or CSS mark class (e.g. hl-orange on AI Zing <mark>) so active swatch lights up cleanly
+    const rawStyle = String(outerEl.getAttribute?.("style") || "");
+    const hexMatch = /#([0-9a-f]{6})/i.exec(rawStyle);
+    const currentHex = hexMatch ? ("#" + hexMatch[1]).toLowerCase() : "";
+    const outerClassList = outerEl.classList ? Array.from(outerEl.classList) : String(outerEl.className || "").split(/\s+/);
 
     const pill = doc.createElement("div");
     pill.className = "tnt-ai-hover-bar";
+    pill.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
     pill.addEventListener("mouseenter", () => {
       if (this._aiHoverHideTimer) {
         window.clearTimeout(this._aiHoverHideTimer);
         this._aiHoverHideTimer = null;
       }
     });
-    pill.addEventListener("mouseleave", () => {
-      this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 220);
+    pill.addEventListener("mouseleave", (e) => {
+      const rel = e.relatedTarget;
+      if (rel && this._aiHoverTargetEl && (rel === this._aiHoverTargetEl || this._aiHoverTargetEl.contains(rel))) return;
+      this.scheduleAiHoverHide(420);
     });
 
     const applyAction = async (mode, targetSlot = null) => {
       const leaf = this.findNoteLeafForElement(outerEl) || this.app.workspace.getMostRecentLeaf?.();
       const file = leaf?.view?.file || this.app.workspace.getActiveFile?.();
-      const ed = (leaf ? this.getEditorApiForLeaf(leaf) : null) || this.getActiveEditorAnyView();
+      const isReadingView = typeof leaf?.view?.getMode === "function" && leaf.view.getMode() === "preview";
+      const ed = !isReadingView ? ((leaf ? this.getEditorApiForLeaf(leaf) : null) || this.getActiveEditorAnyView()) : null;
       const locateSpan = (docText) =>
         (isAiDom ? findAiSpanByInnerText(docText, spanText) : null) ||
         findHighlightSpanByInnerText(docText, spanText);
@@ -6877,8 +8748,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       this.hideAiSpanHoverBar();
       if (!didChange) return;
       if (mode === "promote") new Notice("✓ Promoted AI Zing span to manual highlight (Ctrl+Z to undo).");
-      else if (mode === "reslot" && targetSlot) new Notice(`🎨 Re-slotted highlight to ${targetSlot.name} (Ctrl+Z to undo).`);
-      else if (mode === "dismiss") new Notice(isAiDom ? "Dismissed AI Zing span (Ctrl+Z to undo)." : "Cleared highlight (Ctrl+Z to undo).");
+      else if (mode === "reslot" && targetSlot) new Notice(`🎨 Re-slotted highlight to ${targetSlot.name}${isReadingView ? "" : " (Ctrl+Z to undo)"}.`);
+      else if (mode === "dismiss") new Notice(isAiDom ? "Dismissed AI Zing span (Ctrl+Z to undo)." : "Cleared highlight.");
     };
 
     if (isAiDom) {
@@ -6897,9 +8768,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     for (const s of this.getVisibleSlots()) {
       const dot = doc.createElement("button");
       dot.type = "button";
-      dot.className = "tnt-ai-reslot-dot";
+      const isCur = Boolean(
+        (currentHex && String(s.hex || "").toLowerCase() === currentHex) ||
+        (s.mark && outerClassList.includes(s.mark))
+      );
+      dot.className = "tnt-ai-reslot-dot" + (isCur ? " is-current" : "");
+      if (isCur) dot.setAttribute("aria-current", "true");
       dot.style.backgroundColor = s.hex;
-      setObsTip(dot, `Re-slot to ${s.name}`);
+      setObsTip(dot, isCur ? `Current slot: ${s.name}` : `Click to re-slot to ${s.name}`);
       dot.addEventListener("click", () => {
         reslotArmed = false;
         btnReslot.classList.remove("is-active");
@@ -6915,7 +8791,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     btnReslot.className = "tnt-ai-hover-btn is-reslot";
     btnReslot.textContent = "🎨 Re-Slot";
     btnReslot.setAttribute("aria-pressed", "false");
-    setObsTip(btnReslot, "Toggle Re-Slot mode, then click a swatch color on the right");
+    setObsTip(btnReslot, "Click any color dot on the right to re-slot immediately (Ctrl+Z to undo)");
     btnReslot.addEventListener("mouseenter", () => {
       swatchTray.classList.add("is-hover-cue");
     });
@@ -6947,18 +8823,31 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     doc.body.appendChild(pill);
     const pw = pill.offsetWidth || 260;
     const ph = pill.offsetHeight || 30;
-    const left = Math.max(8, Math.min(win.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
-    const top = rect.top - ph - 6 > 8 ? rect.top - ph - 6 : rect.bottom + 6;
+    const anchorCenterX =
+      ptrEvt && typeof ptrEvt.clientX === "number" && ptrEvt.clientX >= rect.left - 24 && ptrEvt.clientX <= rect.right + 24
+        ? ptrEvt.clientX
+        : rect.left + rect.width / 2;
+    const left = Math.max(8, Math.min(win.innerWidth - pw - 8, anchorCenterX - pw / 2));
+    const placeAbove = rect.top - ph - 2 >= 8;
+    const rawTop = placeAbove ? rect.top - ph - 2 : rect.bottom + 2;
+    const maxTop = Math.max(8, win.innerHeight - ph - 8);
+    const top = Math.max(8, Math.min(maxTop, rawTop));
+    pill.classList.add(placeAbove ? "is-above" : "is-below");
     pill.style.left = `${Math.round(left)}px`;
     pill.style.top = `${Math.round(top)}px`;
     this._aiHoverEl = pill;
+    this._aiHoverTargetEl = outerEl;
+    this._aiHoverAnchorRect = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    if (ptrEvt && typeof ptrEvt.clientX === "number" && typeof ptrEvt.clientY === "number") {
+      this._aiHoverLastPtr = { x: ptrEvt.clientX, y: ptrEvt.clientY };
+    }
   }
 
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
-      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
-      const cmEl = evt.target?.closest?.(".cm-editor");
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-edge-rail, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
+      const cmEl = evt.target?.closest?.(".cm-editor, .tzs-note-editor");
       const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
       if (!cmEl && !previewEl) return;
 
@@ -6978,6 +8867,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (this._barTimer) window.clearTimeout(this._barTimer);
           this._barTimer = window.setTimeout(() => {
             this._barTimer = null;
+            if (this._unloaded || !noteLeaf?.containerEl?.isConnected) return;
             this.openFloatingBarAtCursor({ x: evt.clientX, y: evt.clientY }, noteLeaf);
           }, 25);
           return;
@@ -6989,6 +8879,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         if (this._barTimer) window.clearTimeout(this._barTimer);
         this._barTimer = window.setTimeout(() => {
           this._barTimer = null;
+          if (this._unloaded || !previewEl.isConnected) return;
           const { doc: pDoc, win: pWin } = this.getTargetDocWin(previewEl);
           const domSel = pWin?.getSelection?.();
           const raw = domSel && !domSel.isCollapsed ? domSel.toString() : "";
@@ -7012,6 +8903,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       if (this._barTimer) window.clearTimeout(this._barTimer);
       this._barTimer = window.setTimeout(() => {
         this._barTimer = null;
+        if (this._unloaded || !noteLeaf?.containerEl?.isConnected) return;
         if (!this.settings.showFloatingBar) return;
         const ed = this.getEditorApiForLeaf(noteLeaf) || this.getActiveEditorAnyView();
         const sel = ed?.getSelection?.() || "";
@@ -7020,6 +8912,10 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (this._stickyPainter && evt.type === "mouseup") {
             this.repeatLastStyle(ed, noteLeaf);
             this.hideFloatingBar();
+            return;
+          }
+          // Avoid duplicate toolbars when docked as a vertical edge rail (Ctrl+Shift+Click / Alt+P still invoke manually)
+          if (this.settings.paletteDockMode && this.settings.paletteDockMode !== "floating") {
             return;
           }
           const cmView = ed?.cm || noteLeaf.view?.editor?.cm || noteLeaf.view?.editor?.editor?.cm;
@@ -7045,6 +8941,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       addListener(doc, "mouseup", scheduleCheck);
       addListener(doc, "keyup", (evt) => {
         if (evt.key === "Escape") {
+          if (doc.querySelector(".modal-container, .aa-cart-drawer-backdrop, .aa-cart-lightbox-backdrop, .ao-doc-lightbox-backdrop, body > .menu")) {
+            return;
+          }
           this.hideFloatingBar();
           this.hideAiSpanHoverBar();
           if (this._stickyPainter) this.disarmStickyFormatPainter();
@@ -7053,27 +8952,55 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         scheduleCheck(evt);
       });
       // Human-in-the-Loop Hover Controls on AI Zing & Manual Taxonomy highlights (Reading View & Live Preview)
+      addListener(doc, "mousemove", (evt) => {
+        if (!this._aiHoverEl || !this._aiHoverEl.isConnected) return;
+        this._aiHoverLastPtr = { x: evt.clientX, y: evt.clientY };
+        if (this.isPointerInHoverCorridor(evt.clientX, evt.clientY, 16)) {
+          if (this._aiHoverHideTimer) {
+            window.clearTimeout(this._aiHoverHideTimer);
+            this._aiHoverHideTimer = null;
+          }
+        }
+      });
       addListener(doc, "mouseover", (evt) => {
-        if (!evt.target || evt.target.closest?.(".tnt-ai-hover-bar, .tnt-floating-bar, .tnt-ai-bar")) return;
+        if (!evt.target || evt.target.closest?.(".tnt-ai-hover-bar, .tnt-floating-bar, .tnt-aa-float-orb, .tnt-ai-bar")) return;
         const target = this.findOutermostHighlightElement(evt.target);
         if (!target) return;
         const inView = target.closest(".markdown-preview-view, .cm-content");
         if (!inView) return;
         if (this._barEl) return;
-        this.showAiSpanHoverBar(target);
+        // If moving straight toward the currently open bar through an adjacent highlight line, keep the open bar stable
+        if (
+          this._aiHoverEl &&
+          this._aiHoverTargetEl &&
+          target !== this._aiHoverTargetEl &&
+          this.isPointerInHoverCorridor(evt.clientX, evt.clientY, 12)
+        ) {
+          return;
+        }
+        this.showAiSpanHoverBar(target, evt);
       });
       addListener(doc, "mouseout", (evt) => {
         if (!this._aiHoverEl) return;
         const related = evt.relatedTarget;
-        if (related && (this._aiHoverEl.contains(related) || this.findOutermostHighlightElement(related))) return;
-        if (this._aiHoverHideTimer) window.clearTimeout(this._aiHoverHideTimer);
-        this._aiHoverHideTimer = window.setTimeout(() => this.hideAiSpanHoverBar(), 260);
+        if (
+          related &&
+          (this._aiHoverEl.contains(related) ||
+            (this._aiHoverTargetEl && (related === this._aiHoverTargetEl || this._aiHoverTargetEl.contains(related))))
+        ) {
+          return;
+        }
+        this._aiHoverLastPtr = { x: evt.clientX, y: evt.clientY };
+        this.scheduleAiHoverHide(550);
       });
       addListener(
         doc,
         "mousedown",
         (evt) => {
-          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+          if (this._aiHoverEl && !evt.target?.closest?.(".tnt-ai-hover-bar")) {
+            this.hideAiSpanHoverBar();
+          }
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
             this.hideFloatingBar();
           }
         },
@@ -7083,7 +9010,14 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         doc,
         "keydown",
         (evt) => {
-          if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl)) this.hideFloatingBar({ forceAi: true });
+          if (evt.key === "Escape" && (this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl)) {
+            if (doc.querySelector(".modal-container, .aa-cart-drawer-backdrop, .aa-cart-lightbox-backdrop, .ao-doc-lightbox-backdrop, body > .menu")) {
+              return;
+            }
+            evt.preventDefault();
+            evt.stopPropagation();
+            this.hideFloatingBar({ forceAi: true });
+          }
         },
         true
       );
@@ -7091,13 +9025,19 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         doc,
         "scroll",
         (evt) => {
-          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+          if (this._aiHoverEl && !evt.target?.closest?.(".tnt-ai-hover-bar")) {
+            this.hideAiSpanHoverBar();
+          }
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
             this.hideFloatingBar();
           }
         },
         true
       );
-      if (win) addListener(win, "blur", () => this.hideFloatingBar());
+      if (win) addListener(win, "blur", () => {
+        this.hideFloatingBar();
+        this.hideAiSpanHoverBar();
+      });
       this._boundDocs.set(doc, cleanups);
       if (doc !== document) {
         this.injectDynamicStyles(doc);
@@ -7135,6 +9075,9 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (this._barEl?.ownerDocument === win.document || this._aiBarEl?.ownerDocument === win.document) {
             this.hideFloatingBar({ forceAi: true });
           }
+          if (this._aiHoverEl?.ownerDocument === win.document) {
+            this.hideAiSpanHoverBar();
+          }
           unbindDocument(win.document);
         }
       })
@@ -7142,6 +9085,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
         this.hideFloatingBar();
+        this.hideAiSpanHoverBar();
         const leafDoc = leaf?.containerEl?.ownerDocument || leaf?.view?.containerEl?.ownerDocument;
         if (leafDoc && !this._boundDocs.has(leafDoc)) {
           bindDocument(leafDoc);
@@ -7149,6 +9093,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         this.syncAllLeafNoteFonts();
       })
     );
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.hideAiSpanHoverBar()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncAllLeafNoteFonts()));
     this.syncAllLeafNoteFonts();
   }
@@ -7179,19 +9124,24 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   }
 
   playPrismaticShimmer(targetEl) {
+    const hostDoc =
+      (targetEl && targetEl.ownerDocument) ||
+      (typeof activeDocument !== "undefined" && activeDocument) ||
+      (typeof document !== "undefined" ? document : null);
     const el =
       targetEl ||
       this._barEl ||
       this._aiBarEl ||
-      (typeof document !== "undefined" ? document.querySelector(".tnt-suite-strip") : null);
+      (hostDoc ? hostDoc.querySelector(".tnt-suite-strip") : null);
     if (!el || !el.classList) return;
-    el.classList.remove("is-prismatic-shimmer");
+    const elWin = el.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    el.classList.remove("tnt-is-prismatic-shimmer");
     void el.offsetWidth;
-    el.classList.add("is-prismatic-shimmer");
-    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
-      window.setTimeout(() => {
+    el.classList.add("tnt-is-prismatic-shimmer");
+    if (elWin && typeof elWin.setTimeout === "function") {
+      elWin.setTimeout(() => {
         try {
-          el.classList.remove("is-prismatic-shimmer");
+          el.classList.remove("tnt-is-prismatic-shimmer");
         } catch (_) {}
       }, 1550);
     }
@@ -7208,7 +9158,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice(
         wasUnlocked
           ? "✨ Epoché! Atelier Collector Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
-          : "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes across the Researcher Suite!",
+          : "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes across Aporia Atelier!",
         5500
       );
     }
@@ -7231,6 +9181,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
 
   getSuiteHealthStatus() {
     const plugins = this.app?.plugins?.plugins || {};
+    const zdPlugin = plugins["taxonomy-zotero-sync"] || null;
     const bridgePlugin =
       plugins["zotlit-zotflow-bridge"] ||
       plugins["obsidian-zotlit-zotflow-bridge"] ||
@@ -7238,22 +9189,27 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       null;
     const triagePlugin = plugins["taxonomy-pdf-triage"] || null;
     const constPlugin = plugins["taxonomy-constellation"] || null;
+    const loomPlugin = plugins["evidence-loom"] || null;
+    const provPlugin = plugins["citation-provenance"] || null;
+    const fleetPlugin = plugins["vault-fleet-sync"] || null;
 
     const companions = [
       {
         id: "bridge",
-        label: "Bridge",
-        active: Boolean(bridgePlugin),
-        version: bridgePlugin?.manifest?.version || "",
-        tooltip: bridgePlugin
+        label: zdPlugin ? "Zotero Desk" : "Bridge",
+        active: Boolean(zdPlugin || bridgePlugin),
+        version: zdPlugin?.manifest?.version || bridgePlugin?.manifest?.version || "",
+        tooltip: zdPlugin
+          ? "Zotero Desk Layer 0 active (in-tab PDF reader, Personal & Group sync, annotation search)"
+          : bridgePlugin
           ? "Zotero ⇄ Obsidian literature bridge active"
-          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+          : "Optional: install Zotero Desk (or legacy ZotLit + ZotFlow Bridge) for 1-click Zotero PDF & note links",
       },
       {
         id: "notetaker",
         label: "Note-Taker",
         active: true,
-        version: this.manifest?.version || "1.12.0",
+        version: this.manifest?.version || "1.16.0",
         tooltip: "Taxonomy Note-Taker active (canonical 9-slot semantic palette)",
       },
       {
@@ -7273,6 +9229,33 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         tooltip: constPlugin
           ? "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)"
           : "Optional: install Taxonomy Constellation for cross-corpus synthesis & Swanson bridge discovery",
+      },
+      {
+        id: "evidence-loom",
+        label: "Evidence Loom",
+        active: Boolean(loomPlugin),
+        version: loomPlugin?.manifest?.version || "",
+        tooltip: loomPlugin
+          ? "Evidence Loom Layer 3.5 active (claim-grounded manuscript outliner & evidence meters)"
+          : "Optional: install Evidence Loom for evidence cart outlining, saturation meters & clean exports",
+      },
+      {
+        id: "citation-provenance",
+        label: "Provenance",
+        active: Boolean(provPlugin),
+        version: provPlugin?.manifest?.version || "",
+        tooltip: provPlugin
+          ? "Citation Provenance Auditor Layer 4 active (verbatim quote verification & retraction shield)"
+          : "Optional: install Citation Provenance Auditor for draft quote checking & retraction watch",
+      },
+      {
+        id: "vault-fleet-sync",
+        label: "Fleet Sync",
+        active: Boolean(fleetPlugin),
+        version: fleetPlugin?.manifest?.version || "",
+        tooltip: fleetPlugin
+          ? "Vault Fleet Sync active (multi-vault plugin, appearance & SecretStorage relay matrix)"
+          : "Optional: install Vault Fleet Sync for cross-vault plugin & settings parity",
       },
     ];
 
@@ -7342,7 +9325,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       "  - cc-by-sandbox",
       "---",
       "",
-      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "# 🧪 60-Second Aporia Atelier Playground (CC-BY 4.0 Sandbox)",
       "",
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Select any sentence in **Section 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
@@ -7368,8 +9351,8 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   async launchLivePlayground() {
     const folder = "_Taxonomy_Playground";
     const filePath = typeof normalizePath === "function"
-      ? normalizePath(`${folder}/60-Second Researcher Suite Playground.md`)
-      : `${folder}/60-Second Researcher Suite Playground.md`;
+      ? normalizePath(`${folder}/60-Second Aporia Atelier Playground.md`)
+      : `${folder}/60-Second Aporia Atelier Playground.md`;
     if (!this.app.vault.getAbstractFileByPath(folder)) {
       try {
         await this.app.vault.createFolder(folder);
@@ -7392,8 +9375,33 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         await this.app.workspace.openLinkText(file.path, "", false);
       }
     } catch (_) {}
-    new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, 📊 Summary Cards, or Alt+Shift+E!");
+    new Notice("🧪 Opened 60-Second Live Playground — try semantic coding, ✨ Zing, 📊 Summary Cards, or Epoché!");
     return file;
+  }
+
+  async clearLivePlayground() {
+    const folder = "_Taxonomy_Playground";
+    const filePath = typeof normalizePath === "function"
+      ? normalizePath(`${folder}/60-Second Aporia Atelier Playground.md`)
+      : `${folder}/60-Second Aporia Atelier Playground.md`;
+    const existing = this.app.vault.getAbstractFileByPath(filePath);
+    if (!existing) {
+      new Notice("60-Second Live Playground note is already cleared.");
+      return false;
+    }
+    try {
+      await this.app.fileManager.trashFile(existing);
+      const dir = this.app.vault.getAbstractFileByPath(folder);
+      if (dir && Array.isArray(dir.children) && dir.children.length === 0) {
+        await this.app.fileManager.trashFile(dir);
+      }
+      new Notice("Cleared 60-Second Live Playground sandbox note.");
+      return true;
+    } catch (e) {
+      console.error("[taxonomy-notetaker] clearLivePlayground failed", e);
+      new Notice("Could not clear Playground note — remove _Taxonomy_Playground manually.");
+      return false;
+    }
   }
 
   // ── 5-Tier Studio Audio Pronunciation Engine ───────────────────────────────
@@ -7537,9 +9545,429 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       new Notice(`🔇 Audio unavailable for "${clean}"`);
     }
   }
+
+  // ── Sprint 4: #subcode Chips, Vertical Edge Rail, Batch Recolor & WCAG Auditor ──
+  openQuickStartModal(sourceEl = null, initialTab = "anatomy") {
+    const anchor = sourceEl || this._barEl || this._edgeRailEl || null;
+    return openModalInHostDoc(new TaxonomyQuickStartModal(this.app, this, anchor, initialTab), anchor);
+  }
+
+  openSubcodePickerModal(editor = null, sourceEl = null) {
+    const anchor = sourceEl || this._barEl || this._edgeRailEl || null;
+    return openModalInHostDoc(
+      new TaxonomySubcodePickerModal(this.app, this, editor || this.getActiveEditorAnyView()),
+      anchor
+    );
+  }
+
+  openBatchRecolorModal(sourceEl = null) {
+    const anchor = sourceEl || this._barEl || this._edgeRailEl || null;
+    return openModalInHostDoc(new TaxonomyBatchRecolorModal(this.app, this), anchor);
+  }
+
+  openContrastAuditModal(onUpdated = null, sourceEl = null) {
+    const anchor = sourceEl || this._barEl || this._edgeRailEl || null;
+    return openModalInHostDoc(new TaxonomyContrastAuditModal(this.app, this, onUpdated), anchor);
+  }
+
+  async refreshCodingTelemetryForFile(file) {
+    if (!file || !file.path || !String(file.path).endsWith(".md")) return 0;
+    const p = String(file.path);
+    if (!this._codingFileStats) this._codingFileStats = new Map();
+    if (isExcludedFromCodingTelemetry(p)) {
+      this._codingFileStats.delete(p);
+      return 0;
+    }
+    try {
+      const readFn = this.app?.vault?.cachedRead
+        ? this.app.vault.cachedRead.bind(this.app.vault)
+        : this.app?.vault?.read
+        ? this.app.vault.read.bind(this.app.vault)
+        : null;
+      if (!readFn) return 0;
+      const text = await readFn(file);
+      const cache = this.app?.metadataCache?.getFileCache?.(file) || null;
+      const highlights = countCodedHighlightsInNote(text, cache);
+      const mtime = (file.stat && Number(file.stat.mtime)) || 0;
+      this._codingFileStats.set(p, { mtime, highlights });
+      return highlights;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  async refreshCodingTelemetryIndex() {
+    const files = this.app?.vault?.getMarkdownFiles?.() || [];
+    if (!this._codingFileStats) this._codingFileStats = new Map();
+    for (const f of files) {
+      await this.refreshCodingTelemetryForFile(f);
+    }
+    this._codingTelemetryWarm = true;
+    return this.getCodingTelemetry();
+  }
+
+  getCodingTelemetry() {
+    const slots = (this.settings && Array.isArray(this.settings.slots) ? this.settings.slots : DEFAULT_SLOTS).filter(
+      (s) => s && s.enabled !== false
+    );
+    const activeColorSlots = slots.length;
+    if (!this._codingFileStats) this._codingFileStats = new Map();
+    const files = this.app?.vault?.getMarkdownFiles?.() || [];
+    const noteRecords = [];
+    for (const f of files) {
+      const p = String((f && f.path) || "");
+      if (!p || isExcludedFromCodingTelemetry(p)) continue;
+      const mtime = (f.stat && Number(f.stat.mtime)) || 0;
+      const cachedStat = this._codingFileStats.get(p);
+      if (cachedStat && (!mtime || cachedStat.mtime === mtime)) {
+        noteRecords.push({ path: p, precountedHighlights: cachedStat.highlights });
+        continue;
+      }
+      const syncText = typeof f.content === "string"
+        ? f.content
+        : typeof f._content === "string"
+        ? f._content
+        : (this.app?.vault?.readSync && typeof this.app.vault.readSync === "function" ? this.app.vault.readSync(f) : null);
+      const metaCache = this.app?.metadataCache?.getFileCache?.(f) || null;
+      if (typeof syncText === "string") {
+        const hCount = countCodedHighlightsInNote(syncText, metaCache);
+        this._codingFileStats.set(p, { mtime, highlights: hCount });
+        noteRecords.push({ path: p, precountedHighlights: hCount });
+      } else {
+        noteRecords.push({ path: p, text: "", cache: metaCache });
+        void this.refreshCodingTelemetryForFile(f);
+      }
+    }
+    let tel = computeCodingTelemetryFromNotes(noteRecords, slots);
+    if (tel.codedHighlights === 0 && !this._codingTelemetryWarm) {
+      const qs = this.app?.plugins?.plugins?.["qualitative-studio"];
+      const segs = Array.isArray(qs?.index?.segments) ? qs.index.segments : [];
+      const validSegs = segs.filter((s) => s && s.docPath && !isExcludedFromCodingTelemetry(s.docPath));
+      if (validSegs.length > 0) {
+        tel = {
+          codedHighlights: validSegs.length,
+          codedNotes: new Set(validSegs.map((s) => s.docPath)).size,
+          activeColorSlots,
+        };
+      }
+    }
+    return tel;
+  }
+
+  getChronicleLevelReport() {
+    const slots = (this.settings && Array.isArray(this.settings.slots) ? this.settings.slots : DEFAULT_SLOTS).filter(
+      (s) => s && s.enabled !== false
+    );
+    const tel = this.getCodingTelemetry();
+    const codedHighlights = Number(tel.codedHighlights) || 0;
+    const codedNotes = Number(tel.codedNotes) || 0;
+    const activeColorSlots = Number(tel.activeColorSlots) || slots.length;
+    const hasRun = codedNotes > 0 || codedHighlights > 0;
+    return pipeCore.normalizeChronicleLevelReport({
+      levelCode: "L1",
+      hasRun,
+      runAt: hasRun ? new Date().toISOString() : "",
+      pluginId: "taxonomy-notetaker",
+      pluginName: "Taxonomy Note-Taker",
+      platform: "obsidian",
+      headline: hasRun
+        ? `${codedHighlights} coded highlight${codedHighlights === 1 ? "" : "s"} across ${codedNotes} note${codedNotes === 1 ? "" : "s"} · ${activeColorSlots}-slot active coding palette`
+        : "No close-reading highlights or #subcodes recorded yet",
+      metrics: {
+        codedHighlights,
+        codedNotes,
+        activeColorSlots,
+      },
+      rehydration: {
+        paletteName: (this.settings && this.settings.paletteName) || "Active Taxonomy",
+        paletteSlots: slots,
+      },
+    }, "L1");
+  }
+
+  getActiveNoteSubcodeEntries(editor = null) {
+    const ed = editor || this.getActiveEditorAnyView();
+    const content = ed && typeof ed.getValue === "function" ? ed.getValue() : "";
+    if (!content || !NotetakerCore.extractSubcodeChipsFromText) return [];
+    return NotetakerCore.extractSubcodeChipsFromText(content);
+  }
+
+  async insertSubcodeChip(editor, rawPath, slot = null) {
+    const norm = NotetakerCore.normalizeSubcodePath ? NotetakerCore.normalizeSubcodePath(rawPath) : "";
+    if (!norm) return false;
+    const ed = editor || this.getActiveEditorAnyView();
+    if (!ed) {
+      new Notice("Open a Markdown note first to insert a #subcode chip.");
+      return false;
+    }
+    const sel = String(ed.getSelection?.() || "");
+    const snippet = NotetakerCore.formatSubcodeChipMarkdown(norm, {
+      slot,
+      selection: sel,
+      mode: this.settings.subcodeOutputMode === "chip" ? "chip" : "tag",
+    });
+    if (!snippet) return false;
+    ed.replaceSelection(snippet);
+    const list = Array.isArray(this.settings.recentSubcodes) ? [...this.settings.recentSubcodes] : [];
+    const next = [norm, ...list.filter((p) => p !== norm)].slice(0, 40);
+    this.settings.recentSubcodes = next;
+    await this.saveSettings();
+    new Notice(`Inserted #${norm}`);
+    return true;
+  }
+
+  registerSubcodePostProcessor() {
+    if (typeof this.registerMarkdownPostProcessor !== "function") return;
+    this.registerMarkdownPostProcessor((el) => {
+      const chips = el.querySelectorAll?.(".tnt-subcode-chip[data-tnt-subcode]") || [];
+      const isLight = getTntUiTheme() === "light";
+      const chipBg = isLight ? "#E8E0F7" : "#2D263E";
+      for (const chip of chips) {
+        const path = chip.getAttribute("data-tnt-subcode") || "";
+        const slotNum = chip.getAttribute("data-tnt-slot") || "";
+        if (slotNum && NotetakerCore.suggestAccessibleHex) {
+          const sl = this.settings.slots.find((s) => String(s.num) === String(slotNum));
+          if (sl && sl.hex) {
+            const fg = NotetakerCore.suggestAccessibleHex(sl.hex, chipBg, 5.0);
+            chip.style.color = fg;
+            chip.style.borderColor = isLight ? fg : sl.hex;
+          }
+        }
+        if (path && !chip.getAttribute("aria-label")) {
+          setObsTip(chip, `Hierarchical subcode #${path}${slotNum ? ` · Slot ${slotNum}` : ""}`, "top");
+        }
+      }
+    });
+  }
+
+  unmountEdgeRail() {
+    if (this._edgeRailHost) {
+      try {
+        this._edgeRailHost.classList.remove("tnt-has-rail-left", "tnt-has-rail-right");
+        const scroller = this._edgeRailHost.querySelector?.(".cm-scroller");
+        if (scroller) {
+          scroller.style.removeProperty("padding-left");
+          scroller.style.removeProperty("padding-right");
+        }
+        const preview = this._edgeRailHost.querySelector?.(".markdown-preview-view");
+        if (preview) {
+          preview.style.removeProperty("padding-left");
+          preview.style.removeProperty("padding-right");
+        }
+      } catch (_) {}
+      this._edgeRailHost = null;
+    }
+    if (this._edgeRailEl) {
+      try { this._edgeRailEl.remove(); } catch (_) {}
+      this._edgeRailEl = null;
+    }
+    this._edgeRailLeaf = null;
+  }
+
+  async cyclePaletteDockMode() {
+    const order = ["floating", "rail-left", "rail-right"];
+    const cur = NotetakerCore.normalizeDockMode ? NotetakerCore.normalizeDockMode(this.settings.paletteDockMode) : "floating";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    this.settings.paletteDockMode = next;
+    await this.saveSettings();
+    if (next !== "floating") this.hideFloatingBar();
+    this.refreshEdgeRail();
+    const label =
+      next === "rail-left"
+        ? "Left Vertical Edge Rail"
+        : next === "rail-right"
+        ? "Right Vertical Edge Rail"
+        : "Floating above selection";
+    new Notice(`Taxonomy palette dock mode: ${label}`);
+    return next;
+  }
+
+  async toggleEdgeRailCollapsed() {
+    this.settings.railCollapsed = !this.settings.railCollapsed;
+    await this.saveSettings();
+    this.refreshEdgeRail();
+  }
+
+  refreshEdgeRail() {
+    this.mountEdgeRail();
+  }
+
+  mountEdgeRail() {
+    this.unmountEdgeRail();
+    const dockMode = NotetakerCore.normalizeDockMode ? NotetakerCore.normalizeDockMode(this.settings.paletteDockMode) : "floating";
+    if (dockMode === "floating") return;
+
+    const leaf = this.app.workspace.getMostRecentLeaf?.() || null;
+    const viewType = leaf?.view?.getViewType?.() || "";
+    if (!leaf || !leaf.view || !leaf.view.containerEl) return;
+    if (viewType && viewType !== "markdown" && viewType !== ZF_NOTE_VIEW && viewType !== TZS_NOTE_VIEW) return;
+    const host = leaf.view.containerEl.querySelector?.(".view-content") || leaf.view.containerEl;
+    if (!host) return;
+    const doc = host.ownerDocument || document;
+    const layout = NotetakerCore.computeEdgeRailLayout(this.settings, { collapsed: Boolean(this.settings.railCollapsed) });
+
+    const rail = doc.createElement("div");
+    rail.className = `tnt-edge-rail ${layout.side === "left" ? "is-left" : "is-right"}${layout.collapsed ? " is-collapsed" : ""}`;
+    rail.setAttribute("role", "toolbar");
+    rail.setAttribute("aria-label", "Taxonomy Note-Taker vertical edge rail");
+    rail.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    const mkBtn = (label, tip, cls, onClick) => {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = `tnt-rail-btn${cls ? ` ${cls}` : ""}`;
+      b.textContent = label;
+      setObsTip(b, tip, layout.side === "left" ? "right" : "left");
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick(b);
+      });
+      rail.appendChild(b);
+      return b;
+    };
+
+    const collapseGlyph = layout.side === "left"
+      ? (layout.collapsed ? "▸" : "◂")
+      : (layout.collapsed ? "◂" : "▸");
+    mkBtn(collapseGlyph, layout.collapsed ? "Expand edge rail" : "Collapse edge rail", "tnt-rail-collapse", () => {
+      this.toggleEdgeRailCollapsed();
+    });
+
+    if (!layout.collapsed) {
+      mkBtn(
+        dockMode === "rail-left" ? "⫥" : "⊡",
+        dockMode === "rail-left" ? "Move to Right Edge Rail" : "Return to Floating Palette",
+        "tnt-rail-dock",
+        () => this.cyclePaletteDockMode()
+      );
+
+      const addSep = () => {
+        const s = doc.createElement("div");
+        s.className = "tnt-rail-sep";
+        rail.appendChild(s);
+      };
+
+      const mode = layout.effectiveMode;
+      if (layout.showModeSwitcher) {
+        addSep();
+        for (const ms of [
+          { id: "text", label: "A", tip: "Mode: Text Color" },
+          { id: "highlight", label: "🖍", tip: "Mode: Background Highlight" },
+          { id: "underline", label: "U", tip: "Mode: Colored Underline" },
+        ]) {
+          if (!layout.enabledModes.includes(ms.id)) continue;
+          mkBtn(ms.label, ms.tip, `tnt-rail-mode${mode === ms.id ? " is-active" : ""}`, () => {
+            this.settings.floatingBarMode = ms.id;
+            this.saveSettings().catch(() => {});
+            this.refreshEdgeRail();
+          });
+        }
+      }
+
+      addSep();
+      for (const slot of layout.visibleSlots) {
+        const hex = validHex(slot.hex, "#FFD400");
+        const dot = doc.createElement("button");
+        dot.type = "button";
+        dot.className = "tnt-rail-dot" + (mode === "highlight" ? " is-bgmode" : mode === "underline" ? " is-umode" : "");
+        if (mode === "highlight") {
+          dot.style.backgroundColor = `${hex}80`;
+          dot.style.borderColor = hex;
+        } else if (mode === "underline") {
+          dot.style.borderBottom = `2.5px solid ${hex}`;
+          dot.textContent = slot.num;
+        } else {
+          dot.style.backgroundColor = hex;
+          dot.style.color = hexLuminance(hex) > 0.45 ? "#1b1b1b" : "#ffffff";
+          dot.textContent = slot.num;
+        }
+        setObsTip(dot, `${slot.name}${slot.label ? ` — ${slot.label}` : ""}`, layout.side === "left" ? "right" : "left");
+        dot.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const ed = this.getEditorApiForLeaf(leaf) || this.getActiveEditorAnyView();
+          if (!ed) return;
+          if (mode === "highlight" || (mode === "text" && e.shiftKey)) {
+            this.applyHighlight(ed, slot, leaf);
+          } else if (mode === "underline") {
+            this.applyColoredUnderline(ed, hex);
+          } else {
+            this.applyTextColor(ed, hex);
+          }
+        });
+        rail.appendChild(dot);
+      }
+
+      addSep();
+      if (layout.tools.includes("subcode")) {
+        mkBtn("#", "Insert Hierarchical #subcode Chip", "tnt-rail-subcode", (btn) => {
+          this.openSubcodePickerModal(this.getEditorApiForLeaf(leaf) || this.getActiveEditorAnyView(), btn);
+        });
+      }
+      if (layout.tools.includes("clear")) {
+        mkBtn("🧹", "Clear Inline Color, Highlight & Underline (Alt+0)", "tnt-rail-clear", () => {
+          const ed = this.getEditorApiForLeaf(leaf) || this.getActiveEditorAnyView();
+          if (ed) this.clearFormattingColors(ed);
+        });
+      }
+      mkBtn("🎨", "Batch Recolor Notes (Preview First)", "tnt-rail-recolor", (btn) => {
+        this.openBatchRecolorModal(btn);
+      });
+      mkBtn("◐", "Audit Palette Contrast (WCAG 2.1 AA/AAA)", "tnt-rail-contrast", (btn) => {
+        this.openContrastAuditModal(null, btn);
+      });
+      if (layout.tools.includes("pronounce")) {
+        mkBtn("🔊", "Pronounce Selected Word / Phrase", "tnt-rail-pron", (btn) => {
+          const ed = this.getEditorApiForLeaf(leaf) || this.getActiveEditorAnyView();
+          const sel = cleanPronounceText(stripColorMarkup(ed?.getSelection?.() || ""));
+          if (sel) this.playWordPronunciation(sel, btn);
+        });
+      }
+      addSep();
+      const railAa = doc.createElement("button");
+      railAa.type = "button";
+      railAa.className = "tnt-rail-btn tnt-rail-aa-orb";
+      appendSafeTntLogoSvg(railAa, renderAporiaAtelierEmblemSVG(getTntUiTheme(), 18));
+      setObsTip(
+        railAa,
+        this.app?.commands?.commands?.["taxonomy-pdf-triage:open-command-center"]
+          ? "Aporia Atelier · Open Command Center"
+          : "Aporia Atelier · Open Quick Start Guide",
+        layout.side === "left" ? "right" : "left"
+      );
+      railAa.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cmds = this.app?.commands?.commands || {};
+        if (cmds["taxonomy-pdf-triage:open-command-center"]) {
+          this.app.commands.executeCommandById("taxonomy-pdf-triage:open-command-center");
+        } else if (cmds["taxonomy-notetaker:taxonomy-quick-start-guide"]) {
+          this.app.commands.executeCommandById("taxonomy-notetaker:taxonomy-quick-start-guide");
+        }
+      });
+      rail.appendChild(railAa);
+    }
+
+    host.classList.add(layout.side === "left" ? "tnt-has-rail-left" : "tnt-has-rail-right");
+    const padProp = layout.side === "left" ? "padding-left" : "padding-right";
+    const padVal = layout.collapsed ? "38px" : "60px";
+    const scroller = host.querySelector?.(".cm-scroller");
+    if (scroller) scroller.style.setProperty(padProp, padVal);
+    const preview = host.querySelector?.(".markdown-preview-view");
+    if (preview) preview.style.setProperty(padProp, padVal);
+    host.appendChild(rail);
+    this._edgeRailHost = host;
+    this._edgeRailEl = rail;
+    this._edgeRailLeaf = leaf;
+  }
 };
 
 module.exports._helpers = {
+  NotetakerCore,
   matchColorToSlot,
   extractCodedPassages,
   formatDigestMarkdown,
@@ -7569,7 +9997,75 @@ module.exports._helpers = {
   stripTextColorOnly,
   stripUnderlineColorOnly,
   scanTaxonomySpansInText,
+  isExcludedFromCodingTelemetry,
+  countCodedHighlightsInNote,
+  computeCodingTelemetryFromNotes,
+  renderNoteTakerQuickGuideDiagramSVG,
 };
+
+function isExcludedFromCodingTelemetry(rawPath) {
+  const p = String(rawPath || "").replace(/\\/g, "/").replace(/^\/+/, "").trim();
+  if (!p) return true;
+  if (/\.excalidraw\.md$/i.test(p)) return true;
+  if (/^(?:_Study_Chronicles|_Aporia_Atelier|_Templates)(?:\/|$)/i.test(p)) return true;
+  if (/\/(?:_Study_Chronicles|_Aporia_Atelier|_Templates)\//i.test(p)) return true;
+  return false;
+}
+
+function stripFrontmatterAndCodeForTelemetry(rawText) {
+  let s = String(rawText || "");
+  if (!s) return "";
+  s = s.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
+  s = s.replace(/```[\s\S]*?```/g, "");
+  s = s.replace(/~~~[\s\S]*?~~~/g, "");
+  s = s.replace(/`[^`\r\n]+`/g, "");
+  return s;
+}
+
+function countCodedHighlightsInNote(rawText, metaCache = null) {
+  let total = 0;
+  const clean = stripFrontmatterAndCodeForTelemetry(rawText);
+  if (clean) {
+    const spans = scanTaxonomySpansInText(clean, { onlyAi: false });
+    total += spans.length;
+    const subChipMatches = clean.match(/\bdata-tnt-subcode=["'][^"']+["']/gi);
+    if (subChipMatches) total += subChipMatches.length;
+    const calloutMatches = clean.match(/^\s*>\s*\[!tnt-[a-z0-9_-]+\]/gim);
+    if (calloutMatches) total += calloutMatches.length;
+    const inlineTags = clean.match(/(?:^|[\s(])#(?:slot-[1-9a-z_-]+|tnt-[a-z0-9_-]+|subcode(?:\/[a-z0-9/_-]+)?|code\/[a-z0-9/_-]+)\b/gi);
+    if (inlineTags) total += inlineTags.length;
+  }
+  if (total === 0 && metaCache && Array.isArray(metaCache.tags)) {
+    const tagHits = metaCache.tags.filter((t) =>
+      /^#(?:slot-[1-9a-z_-]+|tnt-[a-z0-9_-]+|subcode(?:\/|$)|code\/)/i.test(String((t && t.tag) || t || ""))
+    );
+    total += tagHits.length;
+  }
+  return total;
+}
+
+function computeCodingTelemetryFromNotes(noteRecords, slots = DEFAULT_SLOTS) {
+  const list = Array.isArray(noteRecords) ? noteRecords : [];
+  const activeColorSlots = (Array.isArray(slots) ? slots : DEFAULT_SLOTS).filter((s) => s && s.enabled !== false).length;
+  let codedNotes = 0;
+  let codedHighlights = 0;
+  for (let i = 0; i < list.length; i++) {
+    const rec = list[i];
+    if (!rec || isExcludedFromCodingTelemetry(rec.path)) continue;
+    const count = typeof rec.precountedHighlights === "number"
+      ? Math.max(0, Math.round(rec.precountedHighlights))
+      : countCodedHighlightsInNote(rec.text || "", rec.cache || null);
+    if (count > 0) {
+      codedNotes++;
+      codedHighlights += count;
+    }
+  }
+  return {
+    codedHighlights,
+    codedNotes,
+    activeColorSlots,
+  };
+}
 
 function isTaxonomyHighlightAttrs(tag, attrs) {
   const a = String(attrs || "");

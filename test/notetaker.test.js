@@ -13,6 +13,7 @@ function createStubObsidian() {
       this._events = [];
     }
     addCommand(c) { this._commands.push(c); return c; }
+    addRibbonIcon(icon, title, cb) { (this._ribbons = this._ribbons || []).push({ icon, title, cb }); return {}; }
     addSettingTab() {}
     registerEvent(ev) { this._events.push(ev); }
     registerDomEvent() {}
@@ -201,6 +202,7 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       plugin.settings.showHeadwordButton = false;
       plugin.settings.showClearButton = false;
       plugin.settings.showCardButton = false;
+      plugin.settings.showSubcodeButton = false;
       plugin.settings.showPronounce = false;
 
       const lay1 = h.computeFloatingBarLayout(plugin.settings);
@@ -568,7 +570,7 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       assert.ok(plugin._commands.some((c) => c.id === "taxonomy-open-live-playground"));
       assert.ok(plugin._commands.some((c) => c.id === "taxonomy-unlock-atelier-epoche"));
       const suite = plugin.getSuiteHealthStatus();
-      assert.equal(suite.companions.length, 4);
+      assert.equal(suite.companions.length, 7);
       assert.equal(suite.companions.find((c) => c.id === "notetaker").active, true);
 
       const sampleMd = plugin.buildPlaygroundMarkdown();
@@ -594,6 +596,47 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       const dotOnly = h.scanTaxonomySpansInText('<span style="color: #5FB236;">●</span> <mark class="hl-green">Real coded passage</mark>');
       assert.equal(dotOnly.length, 1, "Decorative ● dot must be ignored by scanTaxonomySpansInText");
 
+      // 8. v1.12.1: Zotero Desk rich HTML note editor hooks & underline unwrap
+      assert.equal(h.stripUnderlineColorOnly('<u data-tzs-ul-color="#2EA8E5" style="border-bottom: 2px solid #2EA8E5">term</u>'), "term");
+      assert.equal(h.stripUnderlineColorOnly('<u style="border-bottom: 2px solid #FFD400">border term</u>'), "border term");
+      assert.equal(h.stripUnderlineColorOnly("<u>plain</u>"), "<u>plain</u>");
+      const mockZoteroEditor = { isZoteroHtmlNote: true, replaceSelection: () => {}, getSelection: () => "hi" };
+      const mockZoteroLeaf = {
+        containerEl: {},
+        view: {
+          getViewType: () => "taxonomy-zotero-inspector",
+          editor: mockZoteroEditor,
+          containerEl: { contains: (target) => target === "inside-tzs-editor" },
+        },
+      };
+      assert.equal(plugin.getEditorApiForLeaf(mockZoteroLeaf), mockZoteroEditor);
+      assert.equal(plugin.isZotFlowLeaf(mockZoteroLeaf), true);
+      mockApp.workspace.iterateAllLeaves = (cb) => cb(mockZoteroLeaf);
+      const leafFound = plugin.findNoteLeafForElement({
+        closest: () => mockZoteroLeaf.containerEl,
+      });
+      assert.equal(leafFound, mockZoteroLeaf);
+
+      // 9. v1.12.2: Adaptive 2-row compact floating palette layout
+      assert.equal(h.computeFloatingBarLayout({ ...plugin.settings, floatingBarLayout: "auto" }, { viewportWidth: 350 }).twoRow, true);
+      assert.equal(h.computeFloatingBarLayout({ ...plugin.settings, floatingBarLayout: "auto" }, { viewportWidth: 700 }).twoRow, false);
+      assert.equal(h.computeFloatingBarLayout({ ...plugin.settings, floatingBarLayout: "two-row" }, { viewportWidth: 700 }).twoRow, true);
+      assert.equal(h.computeFloatingBarLayout({ ...plugin.settings, floatingBarLayout: "one-row" }, { viewportWidth: 350 }).twoRow, false);
+      const singleSection = h.computeFloatingBarLayout({
+        ...plugin.settings,
+        floatingBarLayout: "two-row",
+        showModeText: true,
+        showModeHighlight: false,
+        showModeUnderline: false,
+        showFormatMenu: false,
+        showHeadwordButton: false,
+        showClearButton: false,
+        showCardButton: false,
+        showSubcodeButton: false,
+        showPronounce: false,
+      }, { viewportWidth: 350 });
+      assert.equal(singleSection.twoRow, false, "Single-section palette must stay 1-row");
+
       plugin.onunload();
       assert.equal(globalThis.window.__researcherSuiteRegistry?.getPlugin("taxonomy-notetaker"), null, "Unregisters cleanly on onunload");
       delete globalThis.__ASSTROLE_ATELIER_UNLOCKED__;
@@ -601,6 +644,434 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       Module._load = origLoad;
       delete globalThis.document;
       delete globalThis.window;
+    }
+  });
+
+  it("v1.13.0 Zotero Desk Layer 0 adapter resolves annotations with group links and reports Zotero Desk in suite health", async () => {
+    const origLoad = Module._load;
+    const stub = createStubObsidian();
+    Module._load = (req, ...rest) => (req === "obsidian" ? stub : origLoad(req, ...rest));
+    globalThis.document = { body: { classList: { contains: () => false }, style: { setProperty() {}, removeProperty() {} } }, head: { appendChild() {} }, getElementById: () => null, createElement: () => ({ setAttribute() {}, textContent: "" }) };
+    const zdApi = {
+      apiVersion: 1,
+      getAllAnnotations: () => [
+        { annotationKey: "ANN11111", attachmentKey: "F7KXN65G", groupId: "6804060", libraryScope: "groups/6804060", annotationType: "highlight", text: "Group annotation.", comment: "Note", color: "#2EA8E5", pageLabel: "2", position: { pageIndex: 1 } },
+      ],
+      getAnnotationsForItem: (key, scope) => (
+        key === "T7VSV4FB" && scope === "groups/6804060"
+          ? [{ annotationKey: "ANN11111", attachmentKey: "F7KXN65G", groupId: "6804060", libraryScope: "groups/6804060", annotationType: "highlight", text: "Group annotation.", comment: "Note", color: "#2EA8E5", pageLabel: "2", position: { pageIndex: 1 } }]
+          : []
+      ),
+    };
+    const reg = { getPlugin: (id) => (id === "taxonomy-zotero-sync" ? zdApi : null), registerPlugin() {}, unregisterPlugin() {} };
+    globalThis.window = { __researcherSuiteRegistry: reg };
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const mockApp = {
+        vault: { on: () => ({}) },
+        workspace: { on: () => ({}), onLayoutReady: () => {}, getMostRecentLeaf: () => null },
+        plugins: { plugins: { "taxonomy-zotero-sync": { manifest: { id: "taxonomy-zotero-sync", version: "1.10.2" }, api: zdApi } } },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-notetaker", version: "1.13.0" });
+      await plugin.onload();
+      assert.equal(plugin.getZoteroDeskApi(), zdApi);
+      const byParent = await plugin.resolvePdfAnnotationsForItem({ parentKey: "T7VSV4FB", libraryScope: "groups/6804060" });
+      assert.equal(byParent.length, 1);
+      assert.equal(byParent[0].text, "Group annotation.");
+      assert.ok(byParent[0].linkUrl.startsWith("zotero://open-pdf/groups/6804060/items/F7KXN65G"));
+      const byAtt = await plugin.resolvePdfAnnotationsForItem({ attachmentKey: "F7KXN65G", groupID: "6804060" });
+      assert.equal(byAtt.length, 1);
+      const sh = plugin.getSuiteHealthStatus();
+      assert.equal(sh.companions.find((c) => c.id === "bridge").label, "Zotero Desk");
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      delete globalThis.document;
+      delete globalThis.window;
+    }
+  });
+
+  it("Sprint 4 notetaker-core.js: #subcode chips, edge rail, preview-first batch recolor & WCAG 2.1 contrast auditor", async () => {
+    delete require.cache[require.resolve("../main.js")];
+    const origLoad = Module._load;
+    const stub = createStubObsidian();
+    Module._load = (req, ...rest) => (req === "obsidian" ? stub : origLoad(req, ...rest));
+    try {
+      const PluginClass = require("../main.js");
+      const Core = PluginClass._helpers.NotetakerCore;
+      assert.ok(Core && Core.CORE_VERSION === "1.0.0", "NotetakerCore bundled cleanly inside main.js");
+
+      // 1. #subcode normalization, formatting, parsing (ignores hex, headings, URLs, frontmatter, fenced code)
+      assert.equal(Core.normalizeSubcodePath("#Theory::Authenticity / Adjuvant!!"), "theory/authenticity/adjuvant");
+      assert.equal(Core.normalizeSubcodePath("#FFD400"), "", "pure hex must be rejected");
+      const mdTag = Core.formatSubcodeChipMarkdown("methods/coding/axial", {
+        slot: { num: "6", hex: "#9956BE", mark: "hl-slot-6" },
+        selection: "open coding pass",
+        mode: "tag",
+      });
+      assert.equal(mdTag, '<mark class="hl-slot-6" data-tnt-slot="6" data-tnt-subcode="methods/coding/axial">open coding pass</mark> #methods/coding/axial');
+      const mdChip = Core.formatSubcodeChipMarkdown("methods/coding/axial", {
+        slot: { num: "6", hex: "#9956BE", mark: "hl-slot-6" },
+        mode: "chip",
+      });
+      assert.ok(mdChip.includes('class="tnt-subcode-chip"') && mdChip.includes('data-tnt-subcode="methods/coding/axial"'));
+
+      const sampleDoc = [
+        "---",
+        "tags: [ignored/frontmatter]",
+        "---",
+        "# Heading Not A Tag",
+        "Color #FFD400 and single #todo and URL https://example.org/docs#api/v2 should be skipped.",
+        "```js",
+        "// #ignored/codefence",
+        "const x = '#also/ignored';",
+        "```",
+        "Inline `#ignored/inline` stays untouched.",
+        mdTag,
+        "Second reference #methods/coding/selective and #theory/authenticity.",
+      ].join("\n");
+      const extracted = Core.extractSubcodeChipsFromText(sampleDoc);
+      assert.deepEqual(
+        extracted.map((e) => e.path),
+        ["methods/coding/axial", "methods/coding/selective", "theory/authenticity"]
+      );
+      const tree = Core.buildSubcodeHierarchyTree(extracted);
+      assert.equal(tree.totalChips, 3);
+      assert.equal(tree.uniquePaths, 3);
+      assert.equal(tree.roots[0].name, "methods");
+      assert.equal(tree.roots[0].totalCount, 2);
+
+      // 2. Dockable vertical edge rail layout
+      const rail = Core.computeEdgeRailLayout({ paletteDockMode: "rail-left", showSubcodeButton: true, slots: [{ num: "1", hex: "#FFD400", enabled: true }] }, { collapsed: false });
+      assert.equal(rail.isDocked, true);
+      assert.equal(rail.side, "left");
+      assert.equal(rail.orientation, "vertical");
+      assert.equal(rail.railWidthPx, 42);
+      assert.ok(rail.tools.includes("subcode") && rail.tools.includes("recolor") && rail.tools.includes("contrast"));
+      const railCol = Core.computeEdgeRailLayout({ paletteDockMode: "rail-right" }, { collapsed: true });
+      assert.equal(railCol.railWidthPx, 22);
+      assert.equal(railCol.side, "right");
+
+      // 3. Preview-first batch recolor (protects frontmatter/code, matches preview === apply, strip & includeAi toggle)
+      const recolorDoc = [
+        "---",
+        "example: '<span style=\"color: #FFD400\">fm</span>'",
+        "---",
+        "```html",
+        '<span style="color: #FFD400">code</span>',
+        "```",
+        'Inline `<mark class="hl-yellow">skip</mark>` kept.',
+        '<mark class="hl-yellow" data-tnt-slot="1" style="background-color: #ffd40080">keep me</mark>',
+        '<span style="color: #FFD400" data-tnt-ai="1" title="[AI] Yellow: note">ai text</span>',
+        '<u style="text-decoration-color: #FFD400" data-tzs-ul-color="#FFD400">underlined</u>',
+        Core.formatSubcodeChipHtml("theory/core", { slot: { num: "1", hex: "#FFD400" } }),
+      ].join("\n");
+
+      const toSlot = { num: "5", hex: "#2EA8E5", name: "Blue", mark: "hl-slot-5" };
+      const plan = Core.planBatchRecolor([{ id: "n1", title: "Note 1", path: "Note 1.md", text: recolorDoc }], {
+        mode: "recolor",
+        fromHex: "#FFD400",
+        fromSlotNum: "1",
+        toSlot,
+        includeAi: true,
+      });
+      assert.equal(plan.matchedDocs, 1);
+      assert.equal(plan.totalChanges, 4);
+      const applied = Core.applyBatchRecolorToText(recolorDoc, {
+        mode: "recolor",
+        fromHex: "#FFD400",
+        fromSlotNum: "1",
+        toSlot,
+        includeAi: true,
+      });
+      assert.equal(applied.changes, plan.totalChanges, "preview count must exactly match applied count");
+      assert.ok(applied.text.includes('example: \'<span style="color: #FFD400">fm</span>\''), "frontmatter preserved");
+      assert.ok(applied.text.includes('```html\n<span style="color: #FFD400">code</span>'), "fence preserved");
+      assert.ok(applied.text.includes('`<mark class="hl-yellow">skip</mark>`'), "inline code preserved");
+      assert.ok(applied.text.includes('class="hl-slot-5"'), "mark class updated");
+      assert.ok(applied.text.includes("#2ea8e580"), "highlight alpha preserved");
+      assert.ok(applied.text.includes('data-tzs-ul-color="#2EA8E5"'), "underline attr updated");
+      assert.ok(applied.text.includes('title="[AI] Blue: note"'), "AI title updated");
+
+      const noAi = Core.applyBatchRecolorToText(recolorDoc, {
+        mode: "recolor",
+        fromHex: "#FFD400",
+        fromSlotNum: "1",
+        toSlot,
+        includeAi: false,
+      });
+      assert.equal(noAi.changes, 3, "includeAi=false must skip data-tnt-ai=1 spans");
+      assert.ok(noAi.text.includes('[AI] Yellow: note'));
+
+      const stripped = Core.applyBatchRecolorToText('<mark class="hl-yellow">hello</mark> world', {
+        mode: "strip",
+        fromSlotNum: "1",
+      });
+      assert.equal(stripped.text, "hello world");
+
+      // 4. WCAG 2.1 contrast auditor & guaranteed AA/AAA auto-fix
+      assert.ok(Math.abs(Core.contrastRatio("#000000", "#FFFFFF") - 21) < 0.01);
+      assert.equal(Core.wcagGrade(7.5), "AAA");
+      assert.equal(Core.wcagGrade(4.5), "AA");
+      assert.equal(Core.wcagGrade(3.2), "AA-Large");
+      assert.equal(Core.wcagGrade(2.1), "FAIL");
+      assert.equal(Core.wcagGrade(3.1, { isNonText: true }), "AA");
+
+      const yellowAudit = Core.auditSlotContrast({ num: "1", name: "Yellow", hex: "#FFD400", enabled: true });
+      assert.equal(yellowAudit.darkText.passAA, true);
+      assert.equal(yellowAudit.lightText.passAA, false);
+
+      const fixLightAA = Core.suggestAccessibleHex("#FFD400", "#FFFFFF", 4.5);
+      assert.ok(Core.contrastRatio(fixLightAA, "#FFFFFF") >= 4.5, `Light AA fix ${fixLightAA} must pass >= 4.5:1`);
+      const fixLightAAA = Core.suggestAccessibleHex("#FFD400", "#FFFFFF", 7.0);
+      assert.ok(Core.contrastRatio(fixLightAAA, "#FFFFFF") >= 7.0, `Light AAA fix ${fixLightAAA} must pass >= 7.0:1`);
+      const fixDarkAA = Core.suggestAccessibleHex("#1B1E5C", "#1E1E1E", 4.5);
+      assert.ok(Core.contrastRatio(fixDarkAA, "#1E1E1E") >= 4.5, `Dark AA fix ${fixDarkAA} must pass >= 4.5:1`);
+
+      // 5. Semantic slot overlap hint flags generic overlapping emphasis slots & passes distinct domain palettes
+      const overlapWarn = Core.detectSemanticSlotOverlap([
+        { num: "1", name: "Yellow", label: "Noteworthy, Emphasis, Important, Directives", enabled: true },
+        { num: "3", name: "Red", label: "Reserved, Consequential Emphasis, Imperatives", enabled: true },
+        { num: "9", name: "Pure White", label: "Crisp White Standout Emphasis", enabled: true },
+      ]);
+      assert.equal(overlapWarn.hasWarnings, true);
+      assert.ok(overlapWarn.genericSlots.length >= 2);
+      assert.match(overlapWarn.summaryText, /Semantic Overlap Hint/);
+
+      const distinctOk = Core.detectSemanticSlotOverlap([
+        { num: "1", name: "Yellow", label: "Central Thesis & Primary Claims", enabled: true },
+        { num: "3", name: "Red", label: "Critical Limitations, Biases & Contradictions", enabled: true },
+        { num: "9", name: "Pure White", label: "Policy Recommendations & Practical Implications", enabled: true },
+      ]);
+      assert.equal(distinctOk.hasWarnings, false);
+
+      // 6. W1-U-06 & W1-U-07: Left-ribbon launcher + real L1 coding telemetry without volatile vaultMarkdownNotes
+      const TntPluginClass = require("../main.js");
+      const tntH = TntPluginClass._helpers;
+      assert.equal(tntH.isExcludedFromCodingTelemetry("_Study_Chronicles/Overall.md"), true);
+      assert.equal(tntH.isExcludedFromCodingTelemetry("_Aporia_Atelier/Run.md"), true);
+      assert.equal(tntH.isExcludedFromCodingTelemetry("_Templates/LitNote.md"), true);
+      assert.equal(tntH.isExcludedFromCodingTelemetry("Visuals/Board.excalidraw.md"), true);
+      assert.equal(tntH.isExcludedFromCodingTelemetry("_Literature_Notes/benjamin1935.md"), false);
+
+      const svgDark = tntH.renderNoteTakerQuickGuideDiagramSVG("dark");
+      const svgLight = tntH.renderNoteTakerQuickGuideDiagramSVG("light");
+      assert.ok(svgDark.includes("<svg") && svgDark.includes("TNT_SYNC_START/END"));
+      assert.ok(svgLight.includes("<svg") && svgLight.includes("#theory/authenticity/adjuvant"));
+
+      const mockFiles = [
+        {
+          path: "_Literature_Notes/benjamin1935.md",
+          stat: { mtime: 100 },
+          content: [
+            "---",
+            "citekey: benjamin1935",
+            "---",
+            '<mark class="hl-yellow" data-tnt-slot="1">Mechanical reproduction</mark>',
+            "> [!tnt-4] Empirical finding",
+            "See #subcode/aura and `<mark class=\"hl-red\">ignored code</mark>`.",
+          ].join("\n"),
+        },
+        {
+          path: "_Literature_Notes/uncodedNote.md",
+          stat: { mtime: 101 },
+          content: "# Plain uncoded reading note\nNo highlights here.",
+        },
+        {
+          path: "_Study_Chronicles/Active Study — Study Chronicle.md",
+          stat: { mtime: 102 },
+          content: '<mark class="hl-yellow">Must be excluded from L1 count</mark>',
+        },
+        {
+          path: "_Templates/NoteTemplate.md",
+          stat: { mtime: 103 },
+          content: '<mark class="hl-blue">Template sample must be excluded</mark>',
+        },
+        {
+          path: "Maps/Diagram.excalidraw.md",
+          stat: { mtime: 104 },
+          content: '<mark class="hl-green">Excalidraw must be excluded</mark>',
+        },
+      ];
+      const tntMockApp = {
+        workspace: {
+          on: () => ({}),
+          getMostRecentLeaf: () => null,
+        },
+        vault: {
+          getMarkdownFiles: () => mockFiles,
+          cachedRead: async (f) => f.content,
+          on: () => ({}),
+        },
+        metadataCache: {
+          getFileCache: () => null,
+        },
+        plugins: { plugins: {} },
+      };
+      const tntPlugin = new TntPluginClass(tntMockApp, { id: "taxonomy-notetaker", version: "1.15.0" });
+      await tntPlugin.onload();
+      assert.equal(Array.isArray(tntPlugin._ribbons) && tntPlugin._ribbons.length, 1);
+      assert.equal(tntPlugin._ribbons[0].icon, "highlighter");
+      assert.match(tntPlugin._ribbons[0].title, /^L1 · Taxonomy Note-Taker/);
+
+      const tel = tntPlugin.getCodingTelemetry();
+      assert.equal(tel.codedNotes, 1);
+      assert.equal(tel.codedHighlights, 3);
+      assert.equal(tel.activeColorSlots, 9);
+      assert.equal("vaultMarkdownNotes" in tel, false);
+
+      const rep = tntPlugin.getChronicleLevelReport();
+      assert.equal(rep.levelCode, "L1");
+      assert.equal(rep.hasRun, true);
+      assert.equal(rep.metrics.codedNotes, 1);
+      assert.equal(rep.metrics.codedHighlights, 3);
+      assert.equal(rep.metrics.activeColorSlots, 9);
+      assert.equal("vaultMarkdownNotes" in rep.metrics, false);
+    } finally {
+      Module._load = origLoad;
+    }
+  });
+
+  it("W2-ZP-10 & W2-FA-53: notetaker-core.js protects UTF-8 BOM frontmatter and converts Markdown tables, nested blockquotes & 9-slot highlights", () => {
+    delete require.cache[require.resolve("../src/core/notetaker-core.js")];
+    const Core = require("../src/core/notetaker-core.js");
+    const toSlot = { num: "5", hex: "#2EA8E5", name: "Blue", mark: "hl-slot-5" };
+
+    // W2-FA-53: BOM frontmatter protection
+    const bomDoc = [
+      "\uFEFF---",
+      'note: "<mark class=\\"hl-yellow\\">protected-in-bom-fm</mark> #fm/secret"',
+      "---",
+      '<mark class="hl-yellow" data-tnt-slot="1">Body highlight</mark>',
+    ].join("\n");
+    const bomRanges = Core.findProtectedMarkdownRanges(bomDoc);
+    assert.ok(bomRanges.some((r) => r.kind === "frontmatter" && r.start === 0));
+    const bomRecolor = Core.applyBatchRecolorToText(bomDoc, {
+      mode: "recolor",
+      fromHex: "#FFD400",
+      fromSlotNum: "1",
+      toSlot,
+    });
+    assert.equal(bomRecolor.changes, 1);
+    assert.ok(bomRecolor.text.includes("protected-in-bom-fm"), "BOM frontmatter must stay protected");
+    assert.equal(Core.extractSubcodeChipsFromText(bomDoc).some((c) => c.path === "fm/secret"), false);
+
+    // W2-ZP-10: Markdown tables, nested blockquotes, 9-slot colors, and inline style colors
+    const mdRich = [
+      "| Dimension | Evidence |",
+      "| :--- | :--- |",
+      '| Theory | <mark class="hl-slot-5">Conceptual frame</mark> |',
+      '| Custom | <mark style="background: #12ab34">Inline tint</mark> <script>alert(1)</script> |',
+      "",
+      "> Level 1 quote",
+      "> > Level 2 nested",
+      "> > > Level 3 nested",
+      "> Back to level 1",
+    ].join("\n");
+    const zHtml = Core.convertObsidianMarkdownToZoteroHtml(mdRich);
+    assert.ok(zHtml.includes("<table><thead><tr><th>Dimension</th><th>Evidence</th></tr></thead><tbody>"), "Table parsed to thead/tbody: " + zHtml);
+    assert.ok(zHtml.includes("background-color: #2ea8e580;"), "Slot 5 color preserved in table cell");
+    assert.ok(zHtml.includes("background-color: #12ab3480;"), "Inline style color preserved");
+    assert.equal(zHtml.includes("<script>"), false, "Script stripped");
+    assert.ok(
+      zHtml.includes("<blockquote><p>Level 1 quote</p><blockquote><p>Level 2 nested</p><blockquote><p>Level 3 nested</p></blockquote></blockquote><p>Back to level 1</p></blockquote>"),
+      "Nested blockquotes preserved: " + zHtml
+    );
+  });
+
+  it("Wave 2 Batch 4C: Store policy, zero default hotkeys, popout clipboard/activeElement, settings search & branding hygiene", async () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const mainSrc = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+    const cssSrc = fs.readFileSync(path.join(__dirname, "../styles.css"), "utf8");
+
+    // W2-FA-21: zero vault.trash / vault.delete
+    assert.equal(/\bvault\.(?:trash|delete)\s*\(/.test(mainSrc), false, "Must use fileManager.trashFile only");
+
+    // W2-FA-22: zero hardcoded default hotkeys in addCommand()
+    assert.equal(/\bhotkeys\s*:\s*\[/.test(mainSrc), false, "Must not declare hardcoded default hotkeys");
+
+    // W2-FA-23: scoped .tnt-is-prismatic-shimmer
+    assert.equal(/^\s*\.is-prismatic-shimmer\s*\{/m.test(cssSrc), false, "Bare .is-prismatic-shimmer must be renamed");
+    assert.equal(/["']is-prismatic-shimmer["']/.test(mainSrc), false, "JS must use tnt-is-prismatic-shimmer");
+    assert.ok(cssSrc.includes(".tnt-is-prismatic-shimmer"));
+
+    // W2-FA-24: no createEl("h2") in Settings Tab
+    const settingsSlice = mainSrc.slice(mainSrc.indexOf("class TaxonomyNotetakerSettingTab"), mainSrc.indexOf("class TaxonomySubcodePickerModal"));
+    assert.equal(/createEl\(\s*["']h2["']/.test(settingsSlice), false, "Settings Tab must not use manual createEl('h2')");
+
+    // W2-FA-29: clipboard writes routed through copyTextInHostWindow (or hostWin.navigator.clipboard.write for rich HTML)
+    assert.equal(/(?:^|[^.\w$])navigator\.clipboard\b/.test(mainSrc), false, "Bare navigator.clipboard must not be called directly");
+    assert.equal(/clipboard\s*(?:\?\.)?\.writeText\s*\(/.test(mainSrc), false, "All writeText calls must route through copyTextInHostWindow");
+    assert.ok(mainSrc.includes("copyTextInHostWindow("));
+
+    // W2-FA-33: TaxonomyDigestModal uses ownerDocument.activeElement
+    const digestSlice = mainSrc.slice(mainSrc.indexOf("class TaxonomyDigestModal"), mainSrc.indexOf("class TaxonomyNotetakerSettingTab"));
+    assert.equal(/\bdocument\.activeElement\b/.test(digestSlice), false, "TaxonomyDigestModal must use modalEl.ownerDocument.activeElement");
+
+    // W2-FA-36: all 13 setting IDs tagged and matched via [data-setting-id]
+    const settingIds = [
+      "slots", "highlightFormat", "showFloatingBar", "floatingBarLayout", "paletteDockMode",
+      "showSubcodeButton", "subcodeOutputMode", "wcagContrastAuditor", "batchRecolor",
+      "noteFontFamily", "showPronounce", "aiBarMode", "showAtelierThemes",
+    ];
+    for (const id of settingIds) {
+      assert.ok(settingsSlice.includes(`"${id}"`), `Missing setting tag/def for ${id}`);
+    }
+    assert.ok(settingsSlice.includes("data-setting-id"), "getElementForDefinition must query [data-setting-id]");
+
+    // W2-FA-61: zero user-facing "Researcher Suite" strings
+    assert.equal(/Researcher Suite/.test(mainSrc), false, "User-facing 'Researcher Suite' must be updated to 'Aporia Atelier'");
+    assert.equal(/Researcher Suite/.test(cssSrc), false, "CSS comments/strings updated to 'Aporia Atelier'");
+
+    // W2-FA-68: googleFontsFallback defaults to false (opt-in)
+    assert.ok(/googleFontsFallback:\s*false/.test(mainSrc), "googleFontsFallback must default to false (opt-in)");
+
+    // W2-FA-80: fallback versions synced to 1.16.0
+    assert.equal(/this\.manifest\?\.version\s*\|\|\s*["']1\.(?:12|13|15)\./.test(mainSrc), false, "Fallback versions must be synced to 1.16.0");
+
+    // Runtime check via stub Obsidian
+    const origLoad = Module._load;
+    const stub = createStubObsidian();
+    Module._load = function (req, parent, isMain) {
+      if (req === "obsidian") return stub;
+      return origLoad.apply(this, arguments);
+    };
+    try {
+      delete require.cache[require.resolve("../src/main.js")];
+      const PluginClass = require("../src/main.js");
+      let trashed = [];
+      const fakeFile = { path: "_Taxonomy_Playground/60-Second Aporia Atelier Playground.md" };
+      const fakeApp = {
+        vault: {
+          getAbstractFileByPath: (p) => (p === fakeFile.path ? fakeFile : null),
+          getMarkdownFiles: () => [],
+          on: () => ({}),
+        },
+        fileManager: {
+          trashFile: async (f) => { trashed.push(f); },
+        },
+        workspace: {
+          on: () => ({}),
+          onLayoutReady: () => {},
+          iterateAllLeaves: () => {},
+        },
+        plugins: { plugins: {} },
+      };
+      const plugin = new PluginClass(fakeApp, { id: "taxonomy-notetaker" });
+      plugin.registerMarkdownPostProcessor = () => {};
+      await plugin.onload();
+      assert.equal(plugin.settings.googleFontsFallback, false);
+      assert.equal(plugin.api.version, "1.16.0");
+      assert.ok(plugin._commands.length > 20);
+      assert.equal(plugin._commands.filter((c) => Array.isArray(c.hotkeys) && c.hotkeys.length > 0).length, 0);
+      const cleared = await plugin.clearLivePlayground();
+      assert.equal(cleared, true);
+      assert.equal(trashed.length, 1);
+      assert.equal(trashed[0], fakeFile);
+    } finally {
+      Module._load = origLoad;
     }
   });
 });

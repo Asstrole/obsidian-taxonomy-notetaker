@@ -13,7 +13,7 @@
   </g>
   <text x="40" y="25" font-size="13" font-weight="600" fill="#9da3a8">Obsidian Markdown note</text>
   <rect x="592" y="9" width="150" height="22" rx="11" fill="#333642" stroke="#484d5c" stroke-width="1"/>
-  <text x="667" y="24" text-anchor="middle" font-size="11" fill="#c4c8d4">Desktop · Mobile · ZotFlow</text>
+  <text x="667" y="24" text-anchor="middle" font-size="11" fill="#c4c8d4">Desktop · Mobile · Zotero Desk</text>
 
   <!-- Floating 3-mode Taxonomy Bar ([A][Highlighter][U] · 1..9 · Soft · Aa · abc · Clear · Speaker) -->
   <g transform="translate(149, 58)">
