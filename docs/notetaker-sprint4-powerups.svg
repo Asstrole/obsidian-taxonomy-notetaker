@@ -20,7 +20,7 @@
   <circle cx="59" cy="33" r="2.6" fill="#9956be"/>
   <circle cx="66" cy="33" r="2.6" fill="#f19837"/>
   <text x="84" y="31" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="700">Layer 1 Power-Ups — Precision Manual &amp; Inductive Coding</text>
-  <text x="84" y="47" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11.5">Shared pure-JS notetaker-core.js + tag-tree-core.js across Obsidian &amp; Zotero 7–10</text>
+  <text x="84" y="47" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11.5">Shared pure-JS notetaker-core.js + tag-tree-core.js across Obsidian &amp; Zotero 7–11</text>
   <rect x="774" y="20" width="128" height="24" rx="12" fill="#1e1b4b" stroke="#6366f1" stroke-opacity="0.6"/>
   <circle cx="790" cy="32" r="4" fill="#8b5cf6"/>
   <text x="802" y="36" fill="#e0e7ff" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">Aporia Atelier</text>
