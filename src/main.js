@@ -29,6 +29,7 @@ const {
   mountGuideQuestionIcon,
   appendStudyChronicleButton,
   openModalInHostDoc,
+  openStudioGuideModal,
   copyTextInHostWindow,
   renderUnifiedHeader,
   dismissActiveWorkspaceMenu,
@@ -211,6 +212,31 @@ function renderTntModalHeader(contentEl, titleText, labelText, opts = {}) {
       compact: true,
       sourcePluginId: "taxonomy-notetaker",
       sourcePluginName: labelText || titleText,
+    });
+  }
+  if (!opts.hideHelp && !/Guide/i.test(String(titleText || "")) && typeof openStudioGuideModal === "function") {
+    const helpBtn = cluster.createEl("button", {
+      type: "button",
+      cls: "aa-guide-icon-btn is-compact",
+      attr: { "aria-label": `Open Taxonomy Note-Taker Guide (${labelText || titleText})` },
+    });
+    if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(helpBtn, 13);
+    else helpBtn.textContent = "?";
+    setObsTip(helpBtn, `Open Taxonomy Note-Taker Visual Guide (${labelText || titleText})`, "bottom");
+    const defaultTab =
+      opts.helpTab ||
+      (/Subcode|Tag/i.test(String(titleText || ""))
+        ? "subcodes-zing"
+        : /Contrast|WCAG|Recolor/i.test(String(titleText || ""))
+        ? "wcag-recolor"
+        : /Import|Export|Palette/i.test(String(titleText || ""))
+        ? "sync-shortcuts"
+        : "palette-rail");
+    helpBtn.addEventListener("click", () => {
+      openStudioGuideModal(appRef, opts.guideId || "taxonomy-notetaker", {
+        initialTab: defaultTab,
+        sourceEl: helpBtn,
+      });
     });
   }
   appendTntAporiaAtelierMark(cluster, labelText || titleText, { iconOnly: true, inModal: true });
