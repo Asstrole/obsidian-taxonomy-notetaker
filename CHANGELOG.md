@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.2] - 2026-12-29
+
+- Universal `obsidian://aporia-atelier` cross-platform deep-link protocol bridge from Zotero Desktop with automatic multi-plugin ownership failover.
+
 ## [1.16.1] - 2026-12-28
 
 - Zero-`:has()` shared header CSS deduplication, 160 ms fast tooltips, 2-tier Aporia Orbs & unified L0-L5 Orb menu, cross-bundle Visual Studio Guide factory fix, and `[?]` modal help parity.
