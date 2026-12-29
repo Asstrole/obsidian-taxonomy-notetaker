@@ -4714,7 +4714,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     }
 
     this.api = {
-      version: this.manifest?.version || "1.16.4",
+      version: this.manifest?.version || "1.16.5",
       NotetakerCore,
       getSlots: () => this.getVisibleSlots(),
       exportPaletteJSON: () => this.exportPaletteJSON(),
@@ -4808,7 +4808,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         id: "taxonomy-notetaker",
         name: "Taxonomy Note-Taker",
         layer: 1,
-        version: this.manifest?.version || "1.16.4",
+        version: this.manifest?.version || "1.16.5",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => ({ source: "taxonomy-notetaker", slots: this.settings.slots }),
         applyPalette: async (payload) => {
@@ -9233,7 +9233,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
         id: "notetaker",
         label: "Note-Taker",
         active: true,
-        version: this.manifest?.version || "1.16.4",
+        version: this.manifest?.version || "1.16.5",
         tooltip: "Taxonomy Note-Taker active (canonical 9-slot semantic palette)",
       },
       {
