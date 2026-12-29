@@ -22,7 +22,7 @@ npm test
 - Keep `src/core/notetaker-core.js` and `src/core/tag-tree-core.js` pure JavaScript and byte-identical (`cmp -s`) across sibling Obsidian and Zotero repositories.
 - Maintain `tnt-palette-v1` Codebook JSON/Markdown compatibility and true-color circular dot (`●`) formatting (zero legacy flower emoji glyphs).
 - Keep `isDesktopOnly: false` (no Node `fs`, `child_process`, or native binaries) and avoid `!important` or `text-decoration` overrides in `styles.css`.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 

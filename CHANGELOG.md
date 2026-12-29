@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.4] - 2026-12-29
+
+- Synced 18-repository Pipeline Guide & Suite Doctor catalog (adding native Zotero `Qualitative Studio` `L1.5` and `Evidence Loom` `L3.5`), `.mod-top` frameless sidebar window-controls clearance, universal 1st-click-expand / 2nd-click-collapse right-sidebar companion toggles, every-click path-chip Explorer spotlight, and suite-wide Aporia Violet scrollbars.
+
 ## [1.16.3] - 2026-12-29
 
 - Host-window focus activation on incoming Zotero Desktop → Obsidian `obsidian://aporia-atelier` deep links (`pipeline-guide-ui.js` v9).
