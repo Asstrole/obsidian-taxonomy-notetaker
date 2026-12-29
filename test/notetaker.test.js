@@ -1063,7 +1063,7 @@ describe("obsidian-taxonomy-notetaker v1.3.0", () => {
       plugin.registerMarkdownPostProcessor = () => {};
       await plugin.onload();
       assert.equal(plugin.settings.googleFontsFallback, false);
-      assert.equal(plugin.api.version, "1.16.2");
+      assert.equal(plugin.api.version, "1.16.3");
       assert.ok(plugin._commands.length > 20);
       assert.equal(plugin._commands.filter((c) => Array.isArray(c.hotkeys) && c.hotkeys.length > 0).length, 0);
       const cleared = await plugin.clearLivePlayground();
