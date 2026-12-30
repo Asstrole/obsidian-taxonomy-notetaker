@@ -32,12 +32,16 @@ const {
   openStudioGuideModal,
   copyTextInHostWindow,
   renderUnifiedHeader,
+  handleAporiaOrbActivation,
   dismissActiveWorkspaceMenu,
   teardownFloatingSuiteDocks,
   teardownSuiteWorkspaceHistoryIfEmpty,
   installSuiteMultiWindowMenuGuard,
   teardownSuiteMultiWindowMenuGuard,
   pipeCore,
+  openObsidianFileTarget,
+  openObsidianPdfTarget,
+  pairButtonWithDualOpenPopout,
 } = (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI)
   ? AporiaPipelineGuideUI
   : require("./ui/pipeline-guide-ui.js");
@@ -89,48 +93,53 @@ function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
   ].join("");
 }
 
-function appendTntAporiaAtelierMark(parent, label, { iconOnly = false, inModal = false } = {}) {
+const TNT_APORIA_ORB_TIP =
+  "Aporia Atelier — Click for L0 → L5 Suite & Active Study menu · Shift+Click for Command Center";
+
+function appendTntAporiaAtelierMark(parent, _label, { iconOnly = false, inModal = false } = {}) {
   if (!parent) return null;
   const theme = getTntUiTheme();
-  const mark = parent.createSpan({ cls: `tnt-aa-mark${iconOnly ? " is-icon-only" : ""}${inModal ? " is-in-modal" : ""}` });
-  const tipBase = `Aporia Atelier · Scholarly Research Suite — ${label}`;
-  mark.setAttribute("aria-label", tipBase);
+  const mark = parent.createSpan({ cls: `tnt-aa-mark is-clickable${iconOnly ? " is-icon-only" : ""}${inModal ? " is-in-modal" : ""}` });
+  mark.setAttribute("role", "button");
+  mark.setAttribute("tabindex", "0");
+  mark.setAttribute("aria-label", TNT_APORIA_ORB_TIP);
   mark.setAttribute("data-tooltip-position", "top");
   appendSafeTntLogoSvg(mark, renderAporiaAtelierEmblemSVG(theme, iconOnly ? 18 : 15));
   if (!iconOnly) mark.createSpan({ cls: "tnt-aa-mark-txt", text: "Aporia Atelier" });
   const win = parent.ownerDocument && parent.ownerDocument.defaultView;
   const appRef = (win && win.app) || (typeof window !== "undefined" && window.app) || null;
-  const cmds = appRef && appRef.commands && appRef.commands.commands;
-  const targetCmd = cmds && cmds["taxonomy-pdf-triage:open-command-center"]
-    ? "taxonomy-pdf-triage:open-command-center"
-    : cmds && cmds["taxonomy-notetaker:taxonomy-quick-start-guide"]
-      ? "taxonomy-notetaker:taxonomy-quick-start-guide"
-      : "";
-  const destLabel = targetCmd.indexOf("open-command-center") >= 0 ? "Command Center" : "Quick Start Guide";
-  const go = (ev) => {
-    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-    if (!targetCmd) return;
-    try { appRef.commands.executeCommandById(targetCmd); } catch (_err) {}
+  const activate = (ev, anchorEl) => {
+    if (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    if (typeof handleAporiaOrbActivation === "function" && appRef) {
+      handleAporiaOrbActivation(appRef, anchorEl || mark, ev, { stageId: "l1", source: "orb" });
+      return;
+    }
+    const cmds = appRef && appRef.commands && appRef.commands.commands;
+    const targetCmd = cmds && cmds["taxonomy-pdf-triage:open-command-center"]
+      ? "taxonomy-pdf-triage:open-command-center"
+      : cmds && cmds["taxonomy-notetaker:taxonomy-quick-start-guide"]
+        ? "taxonomy-notetaker:taxonomy-quick-start-guide"
+        : "";
+    if (targetCmd) {
+      try { appRef.commands.executeCommandById(targetCmd); } catch (_err) {}
+    }
   };
-  if (targetCmd) {
-    mark.classList.add("is-clickable");
-    mark.setAttribute("role", "button");
-    mark.setAttribute("tabindex", "0");
-    mark.setAttribute("aria-label", `${tipBase} · Click to open ${destLabel}`);
-    mark.addEventListener("click", go);
-    mark.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") go(ev);
-    });
-  }
+  mark.addEventListener("click", (ev) => activate(ev, mark));
+  mark.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") activate(ev, mark);
+  });
   if (!iconOnly) {
     const seal = parent.createEl("button", {
       type: "button",
       cls: `tnt-aa-corner-seal${inModal ? " is-in-modal" : ""}`,
     });
-    seal.setAttribute("aria-label", targetCmd ? `${tipBase} · Click to open ${destLabel}` : tipBase);
+    seal.setAttribute("aria-label", TNT_APORIA_ORB_TIP);
     seal.setAttribute("data-tooltip-position", "top");
     appendSafeTntLogoSvg(seal, renderAporiaAtelierEmblemSVG(theme, 24));
-    seal.addEventListener("click", go);
+    seal.addEventListener("click", (ev) => activate(ev, seal));
   }
   return mark;
 }
@@ -2175,8 +2184,23 @@ class TaxonomyDigestModal extends Modal {
       });
     };
 
-    const jumpToPassage = (it) => {
+    const jumpToPassage = async (it, newWindow = false) => {
       if (!it) return;
+      if (newWindow) {
+        if (it.source !== "pdf" && this.sourceFile && typeof openObsidianFileTarget === "function") {
+          await openObsidianFileTarget(this.app, this.sourceFile, {
+            newWindow: true,
+            line: typeof it.line === "number" && it.line >= 0 ? it.line + 1 : undefined,
+          });
+          this.close();
+          return;
+        }
+        if (it.linkUrl && typeof openObsidianPdfTarget === "function") {
+          await openObsidianPdfTarget(this.app, it.linkUrl, { newWindow: true, page: it.pageLabel || undefined });
+          this.close();
+          return;
+        }
+      }
       if (it.source !== "pdf" && this.editor && typeof this.editor.setCursor === "function" && it.line >= 0) {
         try {
           this.editor.setCursor({ line: it.line, ch: 0 });
@@ -2186,6 +2210,11 @@ class TaxonomyDigestModal extends Modal {
           if (typeof this.editor.focus === "function") this.editor.focus();
         } catch (_) {}
       } else if (it.linkUrl) {
+        if (typeof openObsidianPdfTarget === "function" && /^zotero:\/\/open-pdf\//i.test(String(it.linkUrl || "").trim())) {
+          await openObsidianPdfTarget(this.app, it.linkUrl, { newWindow: false, page: it.pageLabel || undefined });
+          this.close();
+          return;
+        }
         const safeHref = String(it.linkUrl || "").trim();
         if (/^(?:https?:\/\/|zotero:\/\/|obsidian:\/\/)/i.test(safeHref)) {
           try {
@@ -2232,6 +2261,25 @@ class TaxonomyDigestModal extends Modal {
           ? `L${it.line + 1}`
           : "PDF";
         meta.createSpan({ cls: "tnt-digest-badge", text: `${modeLbl} · ${locLbl}` });
+        if ((it.source !== "pdf" && (this.sourceFile || this.editor)) || it.linkUrl) {
+          const openBtn = meta.createEl("button", {
+            type: "button",
+            cls: "tnt-digest-pill",
+            text: it.source === "pdf" ? "Open PDF" : "Open Note",
+          });
+          openBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            void jumpToPassage(it, false);
+          });
+          if (typeof pairButtonWithDualOpenPopout === "function" && (this.sourceFile || it.linkUrl)) {
+            const cluster = pairButtonWithDualOpenPopout(openBtn, () => void jumpToPassage(it, true), {
+              title: it.source === "pdf"
+                ? "Open PDF in a floating pop-out Reader window"
+                : "Open source note in a floating pop-out window",
+            });
+            if (cluster) cluster.addEventListener("click", (ev) => ev.stopPropagation());
+          }
+        }
         row.createDiv({ cls: "tnt-digest-text", text: it.text });
         if (it.comment) {
           row.createDiv({ cls: "tnt-digest-comment", text: `Note: ${it.comment}` });
@@ -7514,17 +7562,47 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       el.setAttribute("data-tooltip-position", pos);
     };
 
-    const cmdsRef = this.app?.commands?.commands || {};
-    const hasCcCmd = Boolean(cmdsRef["taxonomy-pdf-triage:open-command-center"]);
     const aaOrb = doc.createElement("button");
     aaOrb.type = "button";
     aaOrb.className = "tnt-aa-float-orb";
     appendSafeTntLogoSvg(aaOrb, renderAporiaAtelierEmblemSVG(getTntUiTheme(), 20));
-    setObsTip(
-      aaOrb,
-      hasCcCmd ? "Aporia Atelier · Open Command Center" : "Aporia Atelier · Open Quick Start Guide",
-      "top"
-    );
+    setObsTip(aaOrb, TNT_APORIA_ORB_TIP, "top");
+    if (typeof win?.MutationObserver === "function") {
+      let wasOrbOpen = false;
+      let orbMenuActionClicked = false;
+      const onOrbMenuClick = (ev) => {
+        const hit = ev?.target?.closest?.(".aa-suite-orb-menu .menu-item");
+        if (hit && !hit.classList.contains("has-submenu") && !hit.classList.contains("is-disabled") && !hit.classList.contains("is-label")) {
+          orbMenuActionClicked = true;
+        }
+      };
+      const orbObs = new win.MutationObserver(() => {
+        const nowOpen = aaOrb.classList.contains("is-open");
+        if (nowOpen && !wasOrbOpen) {
+          orbMenuActionClicked = false;
+          doc.addEventListener("click", onOrbMenuClick, true);
+        } else if (wasOrbOpen && !nowOpen) {
+          doc.removeEventListener("click", onOrbMenuClick, true);
+          const shouldHideForAction = orbMenuActionClicked;
+          orbMenuActionClicked = false;
+          const raf = typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame.bind(win) : (fn) => setTimeout(fn, 16);
+          raf(() => {
+            if (!aaOrb.isConnected) {
+              orbObs.disconnect();
+              return;
+            }
+            if (
+              shouldHideForAction ||
+              doc.querySelector(".modal-container, .aa-cart-drawer-backdrop, .aa-cart-lightbox-backdrop, .ao-doc-lightbox-backdrop")
+            ) {
+              this.hideFloatingBar({ forceAi: true });
+            }
+          });
+        }
+        wasOrbOpen = nowOpen;
+      });
+      orbObs.observe(aaOrb, { attributes: true, attributeFilter: ["class"] });
+    }
     aaOrb.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -7532,6 +7610,13 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
     aaOrb.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (typeof handleAporiaOrbActivation === "function") {
+        handleAporiaOrbActivation(this.app, aaOrb, e, { stageId: "l1", source: "orb" });
+        if (e.shiftKey) {
+          this.hideFloatingBar({ forceAi: true });
+        }
+        return;
+      }
       this.hideFloatingBar({ forceAi: true });
       const liveCmds = this.app?.commands?.commands || {};
       if (liveCmds["taxonomy-pdf-triage:open-command-center"]) {
@@ -8870,7 +8955,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
   registerFloatingBarEvents() {
     const scheduleCheck = (evt) => {
       if (!this.settings.showFloatingBar) return;
-      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-edge-rail, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, input, textarea")) return;
+      if (evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-edge-rail, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .aa-suite-orb-menu, .tpt-study-status-menu, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor, .tzs-note-editor");
       const previewEl = !cmEl ? evt.target?.closest?.(".markdown-preview-view") : null;
       if (!cmEl && !previewEl) return;
@@ -9024,7 +9109,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (this._aiHoverEl && !evt.target?.closest?.(".tnt-ai-hover-bar")) {
             this.hideAiSpanHoverBar();
           }
-          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card, .aa-suite-orb-menu, .tpt-study-status-menu")) {
             this.hideFloatingBar();
           }
         },
@@ -9052,7 +9137,7 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
           if (this._aiHoverEl && !evt.target?.closest?.(".tnt-ai-hover-bar")) {
             this.hideAiSpanHoverBar();
           }
-          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card")) {
+          if ((this._barEl || this._aiBarEl || this._aiPreviewEl || this._cardPopEl || this._fontFlyoutEl) && !evt.target?.closest?.(".tnt-floating-bar, .tnt-aa-float-orb, .tnt-fmt-popover, .tnt-font-flyout, .tnt-card-popover, .tnt-ai-bar, .tnt-ai-preview-card, .aa-suite-orb-menu, .tpt-study-status-menu")) {
             this.hideFloatingBar();
           }
         },
@@ -9958,14 +10043,16 @@ module.exports = class TaxonomyNotetakerPlugin extends Plugin {
       appendSafeTntLogoSvg(railAa, renderAporiaAtelierEmblemSVG(getTntUiTheme(), 18));
       setObsTip(
         railAa,
-        this.app?.commands?.commands?.["taxonomy-pdf-triage:open-command-center"]
-          ? "Aporia Atelier · Open Command Center"
-          : "Aporia Atelier · Open Quick Start Guide",
+        TNT_APORIA_ORB_TIP,
         layout.side === "left" ? "right" : "left"
       );
       railAa.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (typeof handleAporiaOrbActivation === "function") {
+          handleAporiaOrbActivation(this.app, railAa, e, { stageId: "l1", source: "orb" });
+          return;
+        }
         const cmds = this.app?.commands?.commands || {};
         if (cmds["taxonomy-pdf-triage:open-command-center"]) {
           this.app.commands.executeCommandById("taxonomy-pdf-triage:open-command-center");

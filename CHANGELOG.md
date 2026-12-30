@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.9] - 2026-12-31
+
+- Unified [Ⓐ] Orb Suite & Active Study menu routing across Floating Selection Toolbar and Edge Rail, Dual-Open ([Open | ⧉]) pop-out parity in Interactive Taxonomy Digest, and atomic .tmp/.bak cross-session Atelier Cart persistence.
+
 ## [1.16.8] - 2026-12-30
 
 - Universal [🛒] Share Kit 8-stage Coverage Annunciator & 6-Bay Package Builder Cockpit Bridge, itemized 00_Contents.md reader's guide, Snap compartment focus fix, and letter/digit/camelCase IRB Shield token boundary hardening.
