@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.6] - 2026-12-29
+
+- Battery 05 fail-closed Universal Share Kit IRB scrubbing, frameless cart header clearance, and suite-wide telemetry polish.
+
 ## [1.16.5] - 2026-12-29
 
 - **Universal 2-Compartment `[🛒]` Atelier Cart Drawer (`🎁 Colleague Share Kit` | `📸 Diagnostic Snaps`):** Upgraded the top-right `[🛒 N]` header cart across all 17 UI plugins into a dual-compartment visual workbench with strict egress isolation, emerald-cyan Share Kit pulse cues, inline SVG/snippet previews, `👁️ Visual Peek` lightbox, pure-JS `.zip` export (`00_SHARE_KIT_MANIFEST.md`), fail-closed `IRB Shield` path & schema blocking, standalone cold-start operation without `Taxonomy Triage`, and bidirectional `Command Center → Share Kit` sync.
