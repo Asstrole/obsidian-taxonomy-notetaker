@@ -42,6 +42,12 @@ const {
   openObsidianFileTarget,
   openObsidianPdfTarget,
   pairButtonWithDualOpenPopout,
+  createAvionicsSelect,
+  replaceSettingDropdownWithAvionicsSelect,
+  createAvionicsRockerSwitch,
+  renderSemicircularAvionicsGaugeSvg,
+  mountAvionicsSvg,
+  bindObsidianShareKitToggle,
 } = (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI)
   ? AporiaPipelineGuideUI
   : require("./ui/pipeline-guide-ui.js");
@@ -205,6 +211,9 @@ function renderTntModalHeader(contentEl, titleText, labelText, opts = {}) {
     bentoSvg: renderNoteTakerLogoBentoSVG(getTntUiTheme(contentEl)),
     title: titleText,
     titleTag: "h3",
+    subtitle: opts.subtitle,
+    subtitleClass: opts.subtitleClass,
+    pathChip: opts.pathChip,
   });
   const cluster = uhead.rightEl;
   if (opts.showChroniclePill && typeof appendStudyChronicleButton === "function") {
@@ -223,7 +232,18 @@ function renderTntModalHeader(contentEl, titleText, labelText, opts = {}) {
       sourcePluginName: labelText || titleText,
     });
   }
-  if (!opts.hideHelp && !/Guide/i.test(String(titleText || "")) && typeof openStudioGuideModal === "function") {
+  if (typeof opts.onHelp === "function") {
+    const helpBtn = cluster.createEl("button", {
+      type: "button",
+      cls: `aa-guide-icon-btn is-compact${opts.helpActive ? " is-active" : ""}`,
+      attr: { "aria-label": opts.helpAriaLabel || opts.helpTip || `Toggle Guide (${labelText || titleText})` },
+    });
+    if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(helpBtn, 13);
+    else helpBtn.textContent = "?";
+    setObsTip(helpBtn, opts.helpTip || `Open Taxonomy Note-Taker Visual Guide (${labelText || titleText})`, "bottom");
+    helpBtn.addEventListener("click", () => opts.onHelp(helpBtn));
+    uhead.rootEl.__tntHelpBtn = helpBtn;
+  } else if (!opts.hideHelp && !/Guide/i.test(String(titleText || "")) && typeof openStudioGuideModal === "function") {
     const helpBtn = cluster.createEl("button", {
       type: "button",
       cls: "aa-guide-icon-btn is-compact",
@@ -247,6 +267,7 @@ function renderTntModalHeader(contentEl, titleText, labelText, opts = {}) {
         sourceEl: helpBtn,
       });
     });
+    uhead.rootEl.__tntHelpBtn = helpBtn;
   }
   appendTntAporiaAtelierMark(cluster, labelText || titleText, { iconOnly: true, inModal: true });
   return uhead.rootEl;
@@ -2054,9 +2075,12 @@ class TaxonomyDigestModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl?.addClass?.("tnt-digest-modal-shell");
     contentEl.addClass("tnt-digest-modal");
     contentEl.addClass("tnt-aa-modal");
-    renderTntModalHeader(contentEl, `Taxonomy Digest — ${this.noteTitle}`, "Taxonomy Digest");
+    renderTntModalHeader(contentEl, "Taxonomy Digest", "Taxonomy Digest", {
+      subtitle: this.noteTitle,
+    });
 
     if (!this.noteItems.length && !this.pdfItems.length) {
       contentEl.createEl("p", {
@@ -2123,10 +2147,12 @@ class TaxonomyDigestModal extends Modal {
       if (!sourceWrap) return;
       sourceWrap.empty();
       const mkSrc = (mode, label) => {
+        const isActive = this.sourceMode === mode;
         const b = sourceWrap.createEl("button", {
           type: "button",
-          cls: "tnt-digest-pill" + (this.sourceMode === mode ? " is-active" : ""),
+          cls: "tnt-digest-pill" + (isActive ? " is-active" : ""),
           text: label,
+          attr: { "aria-pressed": isActive ? "true" : "false" },
         });
         b.addEventListener("click", () => {
           this.sourceMode = mode;
@@ -2144,9 +2170,11 @@ class TaxonomyDigestModal extends Modal {
       pillWrap.empty();
       const counts = buildCounts();
       const mkPill = (id, label, title, hex) => {
+        const isActive = this.activeSlotId === id;
         const b = pillWrap.createEl("button", {
           type: "button",
-          cls: "tnt-digest-pill" + (this.activeSlotId === id ? " is-active" : ""),
+          cls: "tnt-digest-pill" + (isActive ? " is-active" : ""),
+          attr: { "aria-pressed": isActive ? "true" : "false" },
         });
         if (hex) {
           const dot = b.createSpan({ cls: "tnt-pill-dot" });
@@ -2260,11 +2288,11 @@ class TaxonomyDigestModal extends Modal {
           : typeof it.line === "number" && it.line >= 0
           ? `L${it.line + 1}`
           : "PDF";
-        meta.createSpan({ cls: "tnt-digest-badge", text: `${modeLbl} · ${locLbl}` });
+        meta.createSpan({ cls: "tnt-digest-badge aa-lcd-readout", text: `${modeLbl} · ${locLbl}` });
         if ((it.source !== "pdf" && (this.sourceFile || this.editor)) || it.linkUrl) {
           const openBtn = meta.createEl("button", {
             type: "button",
-            cls: "tnt-digest-pill",
+            cls: "tnt-digest-open-btn",
             text: it.source === "pdf" ? "Open PDF" : "Open Note",
           });
           openBtn.addEventListener("click", (ev) => {
@@ -2343,7 +2371,7 @@ class TaxonomyDigestModal extends Modal {
       new Notice(copied ? `Copied ${filtered.length} coded passage(s) as grouped Markdown.` : "Clipboard unavailable.");
     });
 
-    const vbBtn = footer.createEl("button", { text: "🎨 Export as Visual Book" });
+    const vbBtn = footer.createEl("button", { type: "button", cls: "tnt-digest-act-btn", text: "🎨 Export as Visual Book" });
     vbBtn.addEventListener("click", async () => {
       const filtered = getFiltered();
       if (!filtered.length) return;
@@ -2357,7 +2385,45 @@ class TaxonomyDigestModal extends Modal {
       });
     });
 
-    footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
+    if (typeof bindObsidianShareKitToggle === "function") {
+      const safeSlug = String(this.noteTitle || "Note")
+        .replace(/[^a-zA-Z0-9._-]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 64) || "Note";
+      const shareFileName = `Taxonomy_Digest_${safeSlug}.md`;
+      const shareItemKey = `virtual:tnt_digest_${safeSlug}`;
+      const shareBtn = footer.createEl("button", {
+        type: "button",
+        cls: "tnt-digest-act-btn",
+        text: "🎁 + Share Kit",
+      });
+      bindObsidianShareKitToggle(shareBtn, this.app, {
+        itemKey: shareItemKey,
+        fileName: shareFileName,
+        sourcePluginId: "taxonomy-notetaker",
+        sourcePluginName: "Taxonomy Note-Taker",
+        stageId: "l1",
+        buildAssets: () => {
+          const filtered = getFiltered();
+          const activeList = filtered.length ? filtered : this.allItems;
+          if (!activeList.length) return [];
+          const headerMd = `# Taxonomy Digest — ${this.noteTitle}\n\n`;
+          const bodyMd = formatDigestMarkdown(activeList, "markdown", slots, softSlot);
+          return [
+            {
+              id: shareItemKey,
+              fileName: shareFileName,
+              title: `Taxonomy Digest — ${this.noteTitle}`,
+              content: headerMd + bodyMd + "\n",
+              stageId: "l1",
+              sourceLabel: "Taxonomy Note-Taker",
+            },
+          ];
+        },
+      });
+    }
+
+    footer.createEl("button", { type: "button", cls: "tnt-digest-act-btn", text: "Close" }).addEventListener("click", () => this.close());
 
     // Keyboard-only digest navigation: j/k navigate, 1..9 toggle slot, 0 reset all, Enter jump, c copy quote+link
     this._onDigestKeyDown = (ev) => {
@@ -3171,10 +3237,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("Default note prose & typography").setHeading();
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("Default note font")
-        .setDesc("Applies live across notes without modifying Markdown files. Also available per-note from right-click → 🔤 Note Font or Aa → 🔤 Note Font.")
-        .addDropdown((dd) => {
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("Default note font")
+          .setDesc("Applies live across notes without modifying Markdown files. Also available per-note from right-click → 🔤 Note Font or Aa → 🔤 Note Font."),
+        (dd) => {
           for (const cf of CURATED_FONTS) dd.addOption(cf.value, cf.label);
           dd.setValue(this.plugin.settings.noteFontFamily || "").onChange(async (val) => {
             this.plugin.settings.noteFontFamily = val;
@@ -3182,7 +3249,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
             this.plugin.injectDynamicStyles();
             this.plugin.syncAllLeafNoteFonts();
           });
-        }),
+        },
+        { app: this.app }
+      ),
       "noteFontFamily"
     );
 
@@ -3274,16 +3343,20 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     let selectedPresetId = this.plugin.settings.activePalettePreset || "full-9";
     if (!allPresets[selectedPresetId]) selectedPresetId = "full-9";
     let presetDd = null;
-    presetSetting.addDropdown((dd) => {
-      presetDd = dd;
-      for (const p of Object.values(allPresets)) {
-        dd.addOption(p.id, p.builtin ? p.name : `★ ${p.name}`);
-      }
-      dd.setValue(selectedPresetId);
-      dd.onChange((v) => {
-        selectedPresetId = v;
-      });
-    });
+    replaceSettingDropdownWithAvionicsSelect(
+      presetSetting,
+      (dd) => {
+        presetDd = dd;
+        for (const p of Object.values(allPresets)) {
+          dd.addOption(p.id, p.builtin ? p.name : `★ ${p.name}`);
+        }
+        dd.setValue(selectedPresetId);
+        dd.onChange((v) => {
+          selectedPresetId = v;
+        });
+      },
+      { app: this.app }
+    );
     presetSetting.addButton((b) =>
       b
         .setButtonText("Load Preset")
@@ -3486,10 +3559,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     });
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("Highlight markup style")
-        .setDesc("Auto emits Zotero-compatible <span style=\"background-color: #hex80\"> inside ZotFlow child-note tabs and styled <mark> in regular Markdown notes.")
-        .addDropdown((dd) =>
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("Highlight markup style")
+          .setDesc("Auto emits Zotero-compatible <span style=\"background-color: #hex80\"> inside ZotFlow child-note tabs and styled <mark> in regular Markdown notes."),
+        (dd) =>
           dd
             .addOption("auto", "Auto (ZotFlow-aware: <span> in ZotFlow, <mark> in Markdown)")
             .addOption("mark", "Always <mark class=\"hl-...\"> (Obsidian styled)")
@@ -3498,8 +3572,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
             .onChange(async (val) => {
               this.plugin.settings.highlightFormat = val;
               await this.plugin.saveSettings();
-            })
-        ),
+            }),
+        { app: this.app }
+      ),
       "highlightFormat"
     );
 
@@ -3547,10 +3622,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     );
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("Floating palette layout")
-        .setDesc("Auto switches to a compact 2-row card in narrow panes (<460px, e.g. sidebars & mobile) and stays 1-row in wide notes.")
-        .addDropdown((dd) =>
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("Floating palette layout")
+          .setDesc("Auto switches to a compact 2-row card in narrow panes (<460px, e.g. sidebars & mobile) and stays 1-row in wide notes."),
+        (dd) =>
           dd
             .addOption("auto", "Auto (2-row in narrow panes, 1-row in wide notes)")
             .addOption("two-row", "Always 2-row compact")
@@ -3559,16 +3635,18 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
             .onChange(async (val) => {
               this.plugin.settings.floatingBarLayout = val;
               await this.plugin.saveSettings();
-            })
-        ),
+            }),
+        { app: this.app }
+      ),
       "floatingBarLayout"
     );
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("Palette Dock Mode")
-        .setDesc("Keep the palette floating above selected text, or dock it as a collapsible vertical edge rail inside the active note pane.")
-        .addDropdown((dd) =>
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("Palette Dock Mode")
+          .setDesc("Keep the palette floating above selected text, or dock it as a collapsible vertical edge rail inside the active note pane."),
+        (dd) =>
           dd
             .addOption("floating", "Floating above selection")
             .addOption("rail-left", "Left Vertical Edge Rail")
@@ -3579,8 +3657,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
               await this.plugin.saveSettings();
               if (val !== "floating") this.plugin.hideFloatingBar();
               this.plugin.refreshEdgeRail?.();
-            })
-        ),
+            }),
+        { app: this.app }
+      ),
       "paletteDockMode"
     );
 
@@ -3599,10 +3678,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     );
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("#subcode Insert Format")
-        .setDesc("Native #parent/child tags integrate with Obsidian search and Tag panes; styled HTML chips keep inline slot color badges.")
-        .addDropdown((dd) =>
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("#subcode Insert Format")
+          .setDesc("Native #parent/child tags integrate with Obsidian search and Tag panes; styled HTML chips keep inline slot color badges."),
+        (dd) =>
           dd
             .addOption("tag", "Native #parent/child tag (+ colored mark when text selected)")
             .addOption("chip", "Styled inline HTML chip pill")
@@ -3610,8 +3690,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
             .onChange(async (val) => {
               this.plugin.settings.subcodeOutputMode = val;
               await this.plugin.saveSettings();
-            })
-        ),
+            }),
+        { app: this.app }
+      ),
       "subcodeOutputMode"
     );
 
@@ -3712,28 +3793,29 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
         })
       );
 
-    tagSetting(
-      new Setting(containerEl)
-        .setName("Include \"🔊\" Studio Audio Pronunciation")
-        .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
-        .addToggle((tg) =>
-          tg.setValue(this.plugin.settings.showPronounce).onChange(async (val) => {
-            this.plugin.settings.showPronounce = val;
+    const pronSetting = new Setting(containerEl)
+      .setName("Include \"🔊\" Studio Audio Pronunciation")
+      .setDesc("5-tier pronunciation (Google Dictionary MP3 → Oxford MP3 → Free Dictionary API → Google TTS → offline speechSynthesis) in the floating bar and right-click menu.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showPronounce).onChange(async (val) => {
+          this.plugin.settings.showPronounce = val;
+          await this.plugin.saveSettings();
+        })
+      );
+    replaceSettingDropdownWithAvionicsSelect(
+      pronSetting,
+      (dd) =>
+        dd
+          .addOption("us", "US English (en-US)")
+          .addOption("gb", "UK English (en-GB)")
+          .setValue(this.plugin.settings.pronunciationAccent || "us")
+          .onChange(async (val) => {
+            this.plugin.settings.pronunciationAccent = val;
             await this.plugin.saveSettings();
-          })
-        )
-        .addDropdown((dd) =>
-          dd
-            .addOption("us", "US English (en-US)")
-            .addOption("gb", "UK English (en-GB)")
-            .setValue(this.plugin.settings.pronunciationAccent || "us")
-            .onChange(async (val) => {
-              this.plugin.settings.pronunciationAccent = val;
-              await this.plugin.saveSettings();
-            })
-        ),
-      "showPronounce"
+          }),
+      { app: this.app, heading: "Pronunciation Accent" }
     );
+    tagSetting(pronSetting, "showPronounce");
 
     new Setting(containerEl)
       .setName("Show taxonomy submenus in the editor right-click menu")
@@ -3766,10 +3848,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
     });
 
     tagSetting(
-      new Setting(containerEl)
-        .setName("Below-selection AI Zing bar display")
-        .setDesc("Choose whether the full AI Zing strip appears immediately below long selections (1-click Zing, zero hover required), starts as a tiny ✨ AI pill, or stays off (right-click & Command Palette only).")
-        .addDropdown((dd) =>
+      replaceSettingDropdownWithAvionicsSelect(
+        new Setting(containerEl)
+          .setName("Below-selection AI Zing bar display")
+          .setDesc("Choose whether the full AI Zing strip appears immediately below long selections (1-click Zing, zero hover required), starts as a tiny ✨ AI pill, or stays off (right-click & Command Palette only)."),
+        (dd) =>
           dd
             .addOption("full", "Full Zing bar below selection (Recommended — 1 click)")
             .addOption("pill", "Compact ✨ AI pill (expands on click or hover)")
@@ -3778,8 +3861,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
             .onChange(async (val) => {
               this.plugin.settings.aiBarMode = val;
               await this.plugin.saveSettings();
-            })
-        ),
+            }),
+        { app: this.app }
+      ),
       "aiBarMode"
     );
 
@@ -3797,10 +3881,11 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
-      .setName("Default AI Zing style")
-      .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on key anchor phrases (matching the Note-Taker visual hierarchy).")
-      .addDropdown((dd) =>
+    replaceSettingDropdownWithAvionicsSelect(
+      new Setting(containerEl)
+        .setName("Default AI Zing style")
+        .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on key anchor phrases (matching the Note-Taker visual hierarchy)."),
+      (dd) =>
         dd
           .addOption("layered", "✨ Layered (Highlight + Anchor Underline)")
           .addOption("highlight", "🖍️ Highlights Only")
@@ -3810,13 +3895,15 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
           .onChange(async (val) => {
             this.plugin.settings.aiDefaultStyle = val;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
-    new Setting(containerEl)
-      .setName("Default Layered underline mode")
-      .setDesc("Same-Color underlines anchor phrases in the matching highlight color. Cross-Category Dual-Coding underlines overlapping secondary categories in a contrasting color.")
-      .addDropdown((dd) =>
+    replaceSettingDropdownWithAvionicsSelect(
+      new Setting(containerEl)
+        .setName("Default Layered underline mode")
+        .setDesc("Same-Color underlines anchor phrases in the matching highlight color. Cross-Category Dual-Coding underlines overlapping secondary categories in a contrasting color."),
+      (dd) =>
         dd
           .addOption("same-color", "Same-Color Emphasis (Default)")
           .addOption("cross-code", "Cross-Category Dual-Coding")
@@ -3824,13 +3911,15 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
           .onChange(async (val) => {
             this.plugin.settings.aiLayeredMode = val;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
-    new Setting(containerEl)
-      .setName("Default AI coding density")
-      .setDesc("Controls how much prose gets highlighted so paragraphs stay scannable rather than turning into walls of color.")
-      .addDropdown((dd) =>
+    replaceSettingDropdownWithAvionicsSelect(
+      new Setting(containerEl)
+        .setName("Default AI coding density")
+        .setDesc("Controls how much prose gets highlighted so paragraphs stay scannable rather than turning into walls of color."),
+      (dd) =>
         dd
           .addOption("sparse", "Sparse (~15–25% · high-signal snippets)")
           .addOption("balanced", "Balanced (~30–45% · recommended)")
@@ -3839,8 +3928,9 @@ class TaxonomyNotetakerSettingTab extends PluginSettingTab {
           .onChange(async (val) => {
             this.plugin.settings.aiDefaultDensity = val;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Embed hover rationales (HTML title attribute)")
@@ -4150,19 +4240,18 @@ class TaxonomyBatchRecolorModal extends Modal {
     contentEl.addClass("tnt-aa-modal");
     this.modalEl?.addClass?.("tnt-recolor-modal");
 
-    const head = renderTntModalHeader(contentEl, "Batch Recolor Taxonomy Markup (Preview First)", "Taxonomy Note-Taker");
-    const helpBtn = head.createEl("button", {
-      type: "button",
-      cls: "aa-guide-icon-btn is-compact",
-      attr: { "aria-label": "Toggle Batch Recolor Taxonomy Markup Guide" },
+    let helpHost = null;
+    renderTntModalHeader(contentEl, "Batch Recolor Taxonomy Markup (Preview First)", "Taxonomy Note-Taker", {
+      helpTip: "Show or hide 3-step Batch Recolor & Safety Preview Guide",
+      helpAriaLabel: "Toggle Batch Recolor Taxonomy Markup Guide",
+      onHelp: (helpBtn) => {
+        if (!helpHost) return;
+        const hidden = helpHost.classList.toggle("is-hidden");
+        helpBtn.classList.toggle("is-active", !hidden);
+      },
     });
-    mountGuideQuestionIcon(helpBtn, 13);
-    setObsTip(helpBtn, "Show or hide 3-step Batch Recolor & Safety Preview Guide");
-    const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
-    const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
-    if (aaMark && aaMark.parentNode) aaMark.parentNode.insertBefore(helpBtn, aaMark);
 
-    const helpHost = contentEl.createDiv({ cls: "tnt-modal-help-grid is-hidden" });
+    helpHost = contentEl.createDiv({ cls: "tnt-modal-help-grid is-hidden" });
     for (const [k, t, b] of [
       ["1 · TARGET", "Pick Scope & Color Mapping", "Choose Current Note, Current Folder, or Entire Vault, then choose whether to recolor an old taxonomy slot/hex or strip markup cleanly."],
       ["2 · DRY-RUN FIRST", "Mandatory Safety Preview", "Click Preview first to inspect exact file & match counts. YAML frontmatter, fenced code blocks, and inline code spans are always skipped."],
@@ -4173,10 +4262,6 @@ class TaxonomyBatchRecolorModal extends Modal {
       c.createEl("strong", { text: t });
       c.createDiv({ cls: "setting-item-description", text: b });
     }
-    helpBtn.addEventListener("click", () => {
-      const hidden = helpHost.classList.toggle("is-hidden");
-      helpBtn.classList.toggle("is-active", !hidden);
-    });
 
     contentEl.createEl("p", {
       cls: "setting-item-description",
@@ -4185,68 +4270,93 @@ class TaxonomyBatchRecolorModal extends Modal {
 
     const row1 = contentEl.createDiv({ cls: "tnt-recolor-row" });
     row1.createSpan({ text: "Scope:" });
-    const scopeSel = row1.createEl("select");
-    for (const [val, lbl] of [
-      ["note", "Current Note"],
-      ["folder", "Current Folder"],
-      ["vault", "Entire Vault (.md)"],
-    ]) {
-      const o = scopeSel.createEl("option", { text: lbl });
-      o.value = val;
-    }
+    const scopeSel = createAvionicsSelect(row1, {
+      app: this.app,
+      heading: "Batch Recolor Scope",
+      ariaLabel: "Batch Recolor Scope",
+      value: "note",
+      options: [
+        ["note", "Current Note"],
+        ["folder", "Current Folder"],
+        ["vault", "Entire Vault (.md)"],
+      ],
+    });
 
     row1.createSpan({ text: "Action:" });
-    const actionSel = row1.createEl("select");
-    for (const [val, lbl] of [
-      ["recolor", "Recolor → Target Slot / Hex"],
-      ["strip", "Strip Matching Markup"],
-    ]) {
-      const o = actionSel.createEl("option", { text: lbl });
-      o.value = val;
-    }
+    const actionSel = createAvionicsSelect(row1, {
+      app: this.app,
+      heading: "Batch Recolor Action",
+      ariaLabel: "Batch Recolor Action",
+      value: "recolor",
+      options: [
+        ["recolor", "Recolor → Target Slot / Hex"],
+        ["strip", "Strip Matching Markup"],
+      ],
+    });
+
+    const buildSlotAvioOpts = () => {
+      const list = this.plugin.settings.slots.map((sl) => ({
+        value: String(sl.num),
+        label: `Slot ${sl.num}: ${sl.name}`,
+        badge: sl.hex,
+        swatchHex: validHex(sl.hex, "#FFD400"),
+      }));
+      const soft = this.plugin.settings.softSlot;
+      if (soft) {
+        list.push({
+          value: "soft",
+          label: `Soft: ${soft.name}`,
+          badge: soft.hex,
+          swatchHex: validHex(soft.hex, "#B0B4BC"),
+        });
+      }
+      list.push({
+        value: "custom",
+        label: "Custom Hex…",
+      });
+      return list;
+    };
+    const slotAvioOpts = buildSlotAvioOpts();
 
     const row2 = contentEl.createDiv({ cls: "tnt-recolor-row" });
     const fromPair = row2.createDiv({ cls: "tnt-recolor-pair" });
     fromPair.createSpan({ text: "From:" });
-    const fromSel = fromPair.createEl("select");
-    const populateSlotSelect = (sel) => {
-      for (const sl of this.plugin.settings.slots) {
-        const o = sel.createEl("option", { text: `Slot ${sl.num}: ${sl.name} (${sl.hex})` });
-        o.value = String(sl.num);
-      }
-      const soft = this.plugin.settings.softSlot;
-      const so = sel.createEl("option", { text: `Soft: ${soft.name} (${soft.hex})` });
-      so.value = "soft";
-      const cu = sel.createEl("option", { text: "Custom Hex…" });
-      cu.value = "custom";
-    };
-    populateSlotSelect(fromSel);
+    const fromSel = createAvionicsSelect(fromPair, {
+      app: this.app,
+      heading: "From Slot / Color",
+      ariaLabel: "From Slot / Color",
+      options: slotAvioOpts,
+      value: slotAvioOpts[0] ? slotAvioOpts[0].value : "1",
+    });
     const fromHexInp = fromPair.createEl("input", { type: "color" });
     fromHexInp.value = validHex(this.plugin.settings.slots[0]?.hex, "#FFD400");
     fromHexInp.style.display = "none";
 
     const toPair = row2.createDiv({ cls: "tnt-recolor-pair" });
     const toLabel = toPair.createSpan({ text: "To:" });
-    const toSel = toPair.createEl("select");
-    populateSlotSelect(toSel);
-    if (toSel.options.length > 1) toSel.selectedIndex = 1;
+    const toSel = createAvionicsSelect(toPair, {
+      app: this.app,
+      heading: "To Slot / Color",
+      ariaLabel: "To Slot / Color",
+      options: slotAvioOpts,
+      value: slotAvioOpts[1] ? slotAvioOpts[1].value : (slotAvioOpts[0] ? slotAvioOpts[0].value : "2"),
+    });
     const toHexInp = toPair.createEl("input", { type: "color" });
     toHexInp.value = validHex(this.plugin.settings.slots[1]?.hex, "#F19837");
     toHexInp.style.display = "none";
 
     const checksRow = contentEl.createDiv({ cls: "tnt-recolor-checks" });
-    const makeCheck = (label, checked = true) => {
-      const lbl = checksRow.createEl("label");
-      const cb = lbl.createEl("input", { type: "checkbox" });
-      cb.checked = checked;
-      lbl.createSpan({ text: label });
-      return cb;
-    };
-    const cbText = makeCheck("Text Color", true);
-    const cbHighlight = makeCheck("Highlights", true);
-    const cbUnderline = makeCheck("Colored Underlines", true);
-    const cbSubcode = makeCheck("#subcode Chips", true);
-    const cbAi = makeCheck("Include AI Zing Spans", true);
+    const makeRocker = (label, checked = true) =>
+      createAvionicsRockerSwitch(checksRow, {
+        label,
+        value: checked,
+        compact: true,
+      });
+    const cbText = makeRocker("Text Color", true);
+    const cbHighlight = makeRocker("Highlights", true);
+    const cbUnderline = makeRocker("Underlines", true);
+    const cbSubcode = makeRocker("#subcode Chips", true);
+    const cbAi = makeRocker("AI Zing", true);
 
     const previewBox = contentEl.createDiv({ cls: "tnt-recolor-preview" });
     previewBox.createSpan({ cls: "setting-item-description", text: 'Click "Preview Matches (Dry Run)" to inspect exact counts before applying.' });
@@ -4266,7 +4376,7 @@ class TaxonomyBatchRecolorModal extends Modal {
       const isStrip = actionSel.value === "strip";
       toPair.style.display = isStrip ? "none" : "inline-flex";
       toLabel.style.display = isStrip ? "none" : "inline";
-      toSel.style.display = isStrip ? "none" : "inline-block";
+      toSel.style.display = isStrip ? "none" : "inline-flex";
       toHexInp.style.display = !isStrip && toSel.value === "custom" ? "inline-block" : "none";
     };
 
@@ -4394,6 +4504,7 @@ class TaxonomyContrastAuditModal extends Modal {
     this.onUpdated = onUpdated;
     this._helpOpen = false;
     this._helpTab = "matrix";
+    this._channelFilter = "all";
     this._undoStack = [];
   }
 
@@ -4403,28 +4514,33 @@ class TaxonomyContrastAuditModal extends Modal {
     contentEl.addClass("tnt-aa-modal");
     this.modalEl?.addClass?.("tnt-contrast-modal");
 
-    const head = renderTntModalHeader(contentEl, "Live WCAG 2.1 AA/AAA Palette Contrast Auditor", "Taxonomy Note-Taker");
-    const helpBtn = head.createEl("button", {
-      type: "button",
-      cls: `aa-guide-icon-btn is-compact${this._helpOpen ? " is-active" : ""}`,
-      attr: { "aria-label": "Toggle WCAG 2.1 Contrast Auditor Guide" },
+    let helpDrawer = null;
+    let guideInlineBtn = null;
+    let renderHelpDrawer = () => {};
+    const head = renderTntModalHeader(contentEl, "Live WCAG 2.1 AA/AAA Palette Contrast Auditor", "Taxonomy Note-Taker", {
+      helpActive: this._helpOpen,
+      helpTip: "Open rigorous 4-tab WCAG 2.1 Contrast & Auto-Fix Guide",
+      helpAriaLabel: "Toggle WCAG 2.1 Contrast Auditor Guide",
+      onHelp: (btn) => {
+        this._helpOpen = !this._helpOpen;
+        if (helpDrawer) helpDrawer.classList.toggle("is-hidden", !this._helpOpen);
+        btn.classList.toggle("is-active", this._helpOpen);
+        if (guideInlineBtn) guideInlineBtn.textContent = this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix";
+        if (this._helpOpen) renderHelpDrawer();
+      },
     });
-    mountGuideQuestionIcon(helpBtn, 13);
-    setObsTip(helpBtn, "Open rigorous 4-tab WCAG 2.1 Contrast & Auto-Fix Guide");
-    const clusterEl = head.querySelector(".tnt-aa-brand-cluster");
-    const aaMark = clusterEl ? clusterEl.querySelector(".tnt-aa-mark") : head.querySelector(".tnt-aa-mark");
-    if (aaMark && aaMark.parentNode) aaMark.parentNode.insertBefore(helpBtn, aaMark);
+    const helpBtn = head && head.__tntHelpBtn;
 
     const alpha = String(this.plugin.settings.backgroundAlpha || "80").toUpperCase();
     const alphaPct = Math.round((parseInt(alpha, 16) || 128) / 255 * 100);
     const audit = NotetakerCore.auditPaletteContrast(this.plugin.settings.slots, { backgroundAlpha: alpha });
     const s = audit.summary;
 
-    const helpDrawer = contentEl.createDiv({
+    helpDrawer = contentEl.createDiv({
       cls: `tnt-wcag-help-drawer${this._helpOpen ? "" : " is-hidden"}`,
     });
 
-    const renderHelpDrawer = () => {
+    renderHelpDrawer = () => {
       helpDrawer.empty();
       const topBar = helpDrawer.createDiv({ cls: "tnt-wcag-help-top" });
       const tabsWrap = topBar.createDiv({ cls: "tnt-wcag-help-tabs" });
@@ -4453,7 +4569,7 @@ class TaxonomyContrastAuditModal extends Modal {
       closeHelpBtn.addEventListener("click", () => {
         this._helpOpen = false;
         helpDrawer.addClass("is-hidden");
-        helpBtn.removeClass("is-active");
+        if (helpBtn) helpBtn.classList.remove("is-active");
         if (guideInlineBtn) guideInlineBtn.textContent = "📖 How to read & fix";
       });
 
@@ -4579,23 +4695,71 @@ class TaxonomyContrastAuditModal extends Modal {
       }
     };
 
-    let guideInlineBtn = null;
     if (this._helpOpen) renderHelpDrawer();
 
-    helpBtn.addEventListener("click", () => {
-      this._helpOpen = !this._helpOpen;
-      helpDrawer.classList.toggle("is-hidden", !this._helpOpen);
-      helpBtn.classList.toggle("is-active", this._helpOpen);
-      if (guideInlineBtn) guideInlineBtn.textContent = this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix";
-      if (this._helpOpen) renderHelpDrawer();
+    const channelDefs = [
+      { id: "darkText", label: "DARK TEXT", pass: s.darkTextPassAA, colIdx: 1 },
+      { id: "lightText", label: "LIGHT TEXT", pass: s.lightTextPassAA, colIdx: 2 },
+      { id: "darkHighlight", label: "DARK HIGHLIGHT", pass: s.darkHighlightPassAA, colIdx: 3 },
+      { id: "lightHighlight", label: "LIGHT HIGHLIGHT", pass: s.lightHighlightPassAA, colIdx: 4 },
+    ];
+    const activeChan = channelDefs.find((c) => c.id === this._channelFilter) || null;
+    const gaugePass = activeChan
+      ? activeChan.pass
+      : s.darkTextPassAA + s.lightTextPassAA + s.darkHighlightPassAA + s.lightHighlightPassAA;
+    const gaugeMax = activeChan ? Math.max(1, s.enabledCount) : Math.max(1, s.enabledCount * 4);
+    const gaugePct = Math.round((gaugePass / gaugeMax) * 100);
+
+    const avioDeck = contentEl.createDiv({ cls: "tnt-wcag-avionics-deck" });
+    const gaugeHost = avioDeck.createDiv({ cls: "tnt-wcag-gauge-host" });
+    if (typeof renderSemicircularAvionicsGaugeSvg === "function" && typeof mountAvionicsSvg === "function") {
+      const svgMarkup = renderSemicircularAvionicsGaugeSvg({
+        value: gaugePass,
+        max: gaugeMax,
+        displayValue: `${gaugePct}%`,
+        subLabel: activeChan ? activeChan.label : "WCAG AA PASS",
+        theme: getTntUiTheme(contentEl),
+      });
+      mountAvionicsSvg(gaugeHost, svgMarkup);
+    }
+
+    const lampsCol = avioDeck.createDiv({ cls: "tnt-wcag-lamps-col" });
+    const lampsHead = lampsCol.createDiv({ cls: "tnt-wcag-lamps-head" });
+    lampsHead.createSpan({
+      cls: "aa-engraved-section-head",
+      text: "WCAG 2.1 AA CHANNEL TELEMETRY",
+    });
+    lampsHead.createSpan({
+      cls: "aa-lcd-readout tnt-wcag-alpha-lcd",
+      text: `${s.enabledCount} SLOTS · ALPHA #${alpha} (${alphaPct}%)`,
     });
 
-    const summaryBar = contentEl.createDiv({ cls: "tnt-wcag-summary-bar" });
-    summaryBar.createSpan({
-      cls: "setting-item-description",
-      text: `Active slots: ${s.enabledCount} · Alpha: #${alpha} (${alphaPct}%) · Dark Text AA: ${s.darkTextPassAA}/${s.enabledCount} · Light Text AA: ${s.lightTextPassAA}/${s.enabledCount} · Dark Highlight AA: ${s.darkHighlightPassAA}/${s.enabledCount} · Light Highlight AA: ${s.lightHighlightPassAA}/${s.enabledCount}`,
-    });
-    guideInlineBtn = summaryBar.createEl("button", {
+    const lampsGrid = lampsCol.createDiv({ cls: "tnt-wcag-lamps-grid" });
+    for (const ch of channelDefs) {
+      const isPressed = this._channelFilter === ch.id;
+      const allPass = ch.pass >= s.enabledCount;
+      const lampBtn = lampsGrid.createEl("button", {
+        type: "button",
+        cls: `tnt-wcag-lamp-btn${isPressed ? " is-active" : ""}${allPass ? " is-pass" : " is-warn"}`,
+        attr: { "aria-pressed": isPressed ? "true" : "false" },
+      });
+      lampBtn.createSpan({ cls: "tnt-wcag-lamp-led" });
+      lampBtn.createSpan({ cls: "tnt-wcag-lamp-lbl", text: ch.label });
+      lampBtn.createSpan({ cls: "tnt-wcag-lamp-val", text: `${ch.pass}/${s.enabledCount}` });
+      setObsTip(
+        lampBtn,
+        isPressed
+          ? `Click to clear ${ch.label} filter and show all channels`
+          : `Filter / focus ${ch.label} (${ch.pass}/${s.enabledCount} slots pass WCAG 2.1 AA)`
+      );
+      lampBtn.addEventListener("click", () => {
+        this._channelFilter = isPressed ? "all" : ch.id;
+        this.renderBody();
+      });
+    }
+
+    const deckActions = avioDeck.createDiv({ cls: "tnt-wcag-deck-actions" });
+    guideInlineBtn = deckActions.createEl("button", {
       type: "button",
       cls: "tnt-wcag-inline-guide-btn",
       text: this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix",
@@ -4603,7 +4767,7 @@ class TaxonomyContrastAuditModal extends Modal {
     guideInlineBtn.addEventListener("click", () => {
       this._helpOpen = !this._helpOpen;
       helpDrawer.classList.toggle("is-hidden", !this._helpOpen);
-      helpBtn.classList.toggle("is-active", this._helpOpen);
+      if (helpBtn) helpBtn.classList.toggle("is-active", this._helpOpen);
       guideInlineBtn.textContent = this._helpOpen ? "Hide WCAG Guide" : "📖 How to read & fix";
       if (this._helpOpen) renderHelpDrawer();
     });
@@ -4619,8 +4783,12 @@ class TaxonomyContrastAuditModal extends Modal {
       ["Light Highlight", `Dark text (#1E1E1E) over slot highlight at #${alpha} (${alphaPct}%) opacity on Obsidian Light (#FFFFFF).`],
       ["Auto-Fix (AA)", "Hue-preserving 1-click lightness adjustment to reach ≥ 4.5:1 WCAG AA. Hover to preview target hex."],
     ];
-    for (const [h, tip] of colTips) {
-      const th = thr.createEl("th", { text: h });
+    for (let cIdx = 0; cIdx < colTips.length; cIdx++) {
+      const [h, tip] = colTips[cIdx];
+      const th = thr.createEl("th", {
+        text: h,
+        cls: activeChan && activeChan.colIdx === cIdx ? "is-col-focus" : "",
+      });
       setObsTip(th, tip);
     }
     const tb = tbl.createEl("tbody");
@@ -4653,8 +4821,13 @@ class TaxonomyContrastAuditModal extends Modal {
       this.renderBody();
     };
 
-    for (const row of audit.slots) {
-      if (!row.enabled) continue;
+    const enabledRows = audit.slots.filter((r) => r.enabled);
+    const filteredRows =
+      activeChan && activeChan.pass < s.enabledCount
+        ? enabledRows.filter((r) => r[activeChan.id] && !r[activeChan.id].passAA)
+        : enabledRows;
+
+    for (const row of filteredRows) {
       const slotObj = this.plugin.settings.slots.find((sl) => String(sl.num) === String(row.num));
       const tr = tb.createEl("tr");
 
@@ -4662,25 +4835,25 @@ class TaxonomyContrastAuditModal extends Modal {
       nameTd.createEl("strong", { text: `${row.num}. ${row.name}` });
       nameTd.createEl("div").createEl("code", { text: row.hex });
 
-      const dtTd = tr.createEl("td");
+      const dtTd = tr.createEl("td", { cls: activeChan && activeChan.id === "darkText" ? "is-col-focus" : "" });
       const dtSw = dtTd.createSpan({ cls: "tnt-contrast-swatch is-dark-sample", text: "Aa" });
       dtSw.style.color = row.hex;
       const dtBadge = dtTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.darkText.grade)}`, text: `${row.darkText.ratio.toFixed(2)}:1 ${row.darkText.grade}` });
       setObsTip(dtBadge, gradeTip("Dark Text", row.darkText));
 
-      const ltTd = tr.createEl("td");
+      const ltTd = tr.createEl("td", { cls: activeChan && activeChan.id === "lightText" ? "is-col-focus" : "" });
       const ltSw = ltTd.createSpan({ cls: "tnt-contrast-swatch is-light-sample", text: "Aa" });
       ltSw.style.color = row.hex;
       const ltBadge = ltTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.lightText.grade)}`, text: `${row.lightText.ratio.toFixed(2)}:1 ${row.lightText.grade}` });
       setObsTip(ltBadge, gradeTip("Light Text", row.lightText));
 
-      const dhTd = tr.createEl("td");
+      const dhTd = tr.createEl("td", { cls: activeChan && activeChan.id === "darkHighlight" ? "is-col-focus" : "" });
       const dhSw = dhTd.createSpan({ cls: "tnt-contrast-swatch is-dark-hl-sample", text: "Aa" });
       dhSw.style.backgroundColor = row.darkHighlight.blendedBg;
       const dhBadge = dhTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.darkHighlight.grade)}`, text: `${row.darkHighlight.ratio.toFixed(2)}:1 ${row.darkHighlight.grade}` });
       setObsTip(dhBadge, gradeTip("Dark Highlight", row.darkHighlight));
 
-      const lhTd = tr.createEl("td");
+      const lhTd = tr.createEl("td", { cls: activeChan && activeChan.id === "lightHighlight" ? "is-col-focus" : "" });
       const lhSw = lhTd.createSpan({ cls: "tnt-contrast-swatch is-light-hl-sample", text: "Aa" });
       lhSw.style.backgroundColor = row.lightHighlight.blendedBg;
       const lhBadge = lhTd.createEl("div").createSpan({ cls: `tnt-wcag-badge ${badgeCls(row.lightHighlight.grade)}`, text: `${row.lightHighlight.ratio.toFixed(2)}:1 ${row.lightHighlight.grade}` });
@@ -4709,27 +4882,146 @@ class TaxonomyContrastAuditModal extends Modal {
     }
 
     const footer = contentEl.createDiv({ cls: "tnt-modal-footer" });
+    const preferLightFix =
+      this._channelFilter === "lightText" ||
+      this._channelFilter === "lightHighlight" ||
+      (this._channelFilter === "all" && getTntUiTheme(contentEl) === "light");
+    const darkFailRows = enabledRows.filter((r) => !r.darkText.passAA);
+    const lightFailRows = enabledRows.filter((r) => !r.lightText.passAA);
+    const autoFixTargetLight = preferLightFix
+      ? (lightFailRows.length > 0 || darkFailRows.length === 0)
+      : (darkFailRows.length === 0 && lightFailRows.length > 0);
+    const failingForBatch = autoFixTargetLight ? lightFailRows : darkFailRows;
+    const batchBg = autoFixTargetLight ? "#FFFFFF" : "#1E1E1E";
+    const batchModeLbl = autoFixTargetLight ? "Light" : "Dark";
+
+    const autoFixAllBtn = footer.createEl("button", {
+      type: "button",
+      cls: "tnt-wcag-autofix-all-btn",
+      text: failingForBatch.length
+        ? `⚡ Auto-Fix All Failing (${failingForBatch.length} ${batchModeLbl})`
+        : "✓ Auto-Fix All Failing (0)",
+    });
+    autoFixAllBtn.disabled = failingForBatch.length === 0;
+    setObsTip(
+      autoFixAllBtn,
+      failingForBatch.length
+        ? `Apply hue-preserving ≥ 4.5:1 WCAG AA lightness fix to ${failingForBatch.length} failing ${batchModeLbl} Text slot(s) (1-click Undo available)`
+        : "All active slots pass WCAG 2.1 AA on the target canvas."
+    );
+    autoFixAllBtn.addEventListener("click", async () => {
+      if (!failingForBatch.length) return;
+      const batchChanges = [];
+      for (const r of failingForBatch) {
+        const slotObj = this.plugin.settings.slots.find((sl) => String(sl.num) === String(r.num));
+        if (!slotObj) continue;
+        const prevHex = slotObj.hex;
+        const nextHex = NotetakerCore.suggestAccessibleHex(slotObj.hex, batchBg, 4.5);
+        if (nextHex && nextHex !== prevHex) {
+          slotObj.hex = nextHex;
+          batchChanges.push({ num: slotObj.num, name: slotObj.name, prevHex, nextHex });
+        }
+      }
+      if (!batchChanges.length) return;
+      this._undoStack.push({ batch: batchChanges, modeLabel: batchModeLbl });
+      await this.plugin.saveSettings();
+      this.plugin.injectDynamicStyles();
+      this.plugin.refreshEdgeRail?.();
+      if (typeof this.onUpdated === "function") this.onUpdated();
+      new Notice(`Auto-fixed ${batchChanges.length} slot(s) for ${batchModeLbl} WCAG 2.1 AA contrast.`);
+      this.renderBody();
+    });
+
     if (this._undoStack.length) {
       const last = this._undoStack[this._undoStack.length - 1];
+      const undoText = Array.isArray(last.batch)
+        ? `↩ Undo Batch (${last.batch.length} slots)`
+        : `↩ Undo Slot ${last.num} (${last.prevHex})`;
       const undoBtn = footer.createEl("button", {
         type: "button",
-        text: `↩ Undo Slot ${last.num} (${last.prevHex})`,
+        text: undoText,
       });
-      setObsTip(undoBtn, `Revert Slot ${last.num} (${last.name}) back from ${last.nextHex} to ${last.prevHex}`);
+      setObsTip(
+        undoBtn,
+        Array.isArray(last.batch)
+          ? `Revert ${last.batch.length} auto-fixed slot(s) to their previous hexes`
+          : `Revert Slot ${last.num} (${last.name}) back from ${last.nextHex} to ${last.prevHex}`
+      );
       undoBtn.addEventListener("click", async () => {
         const item = this._undoStack.pop();
-        const target = this.plugin.settings.slots.find((sl) => String(sl.num) === String(item.num));
-        if (target) {
-          target.hex = item.prevHex;
+        if (item && Array.isArray(item.batch)) {
+          for (const chg of item.batch) {
+            const target = this.plugin.settings.slots.find((sl) => String(sl.num) === String(chg.num));
+            if (target) target.hex = chg.prevHex;
+          }
           await this.plugin.saveSettings();
           this.plugin.injectDynamicStyles();
           this.plugin.refreshEdgeRail?.();
           if (typeof this.onUpdated === "function") this.onUpdated();
-          new Notice(`Reverted Slot ${item.num} (${item.name}) to ${item.prevHex}.`);
+          new Notice(`Reverted ${item.batch.length} slot(s) to previous hexes.`);
+        } else if (item) {
+          const target = this.plugin.settings.slots.find((sl) => String(sl.num) === String(item.num));
+          if (target) {
+            target.hex = item.prevHex;
+            await this.plugin.saveSettings();
+            this.plugin.injectDynamicStyles();
+            this.plugin.refreshEdgeRail?.();
+            if (typeof this.onUpdated === "function") this.onUpdated();
+            new Notice(`Reverted Slot ${item.num} (${item.name}) to ${item.prevHex}.`);
+          }
         }
         this.renderBody();
       });
     }
+
+    if (typeof bindObsidianShareKitToggle === "function") {
+      const shareKey = "virtual:Taxonomy_WCAG_Contrast_Audit.md";
+      const shareBtn = footer.createEl("button", {
+        type: "button",
+        text: "🎁 + Share Kit",
+      });
+      bindObsidianShareKitToggle(shareBtn, this.app, {
+        itemKey: shareKey,
+        fileName: "Taxonomy_WCAG_Contrast_Audit.md",
+        sourcePluginId: "taxonomy-notetaker",
+        sourcePluginName: "Taxonomy Note-Taker",
+        stageId: "l1",
+        buildAssets: () => {
+          const freshAudit = NotetakerCore.auditPaletteContrast(this.plugin.settings.slots, { backgroundAlpha: alpha });
+          const fs = freshAudit.summary;
+          const lines = [
+            "# Taxonomy Palette — WCAG 2.1 AA/AAA Contrast Audit",
+            "",
+            `- **Active Slots:** ${fs.enabledCount}`,
+            `- **Background Alpha:** \`#${alpha}\` (${alphaPct}%)`,
+            `- **Dark Text AA:** ${fs.darkTextPassAA}/${fs.enabledCount}`,
+            `- **Light Text AA:** ${fs.lightTextPassAA}/${fs.enabledCount}`,
+            `- **Dark Highlight AA:** ${fs.darkHighlightPassAA}/${fs.enabledCount}`,
+            `- **Light Highlight AA:** ${fs.lightHighlightPassAA}/${fs.enabledCount}`,
+            "",
+            "| Slot | Hex | Dark Text | Light Text | Dark Highlight | Light Highlight |",
+            "|---|---|---|---|---|---|",
+          ];
+          for (const r of freshAudit.slots) {
+            if (!r.enabled) continue;
+            lines.push(
+              `| ${r.num}. ${r.name} | \`${r.hex}\` | ${r.darkText.ratio.toFixed(2)}:1 (${r.darkText.grade}) | ${r.lightText.ratio.toFixed(2)}:1 (${r.lightText.grade}) | ${r.darkHighlight.ratio.toFixed(2)}:1 (${r.darkHighlight.grade}) | ${r.lightHighlight.ratio.toFixed(2)}:1 (${r.lightHighlight.grade}) |`
+            );
+          }
+          return [
+            {
+              id: shareKey,
+              fileName: "Taxonomy_WCAG_Contrast_Audit.md",
+              title: "Taxonomy WCAG 2.1 Contrast Audit",
+              content: lines.join("\n") + "\n",
+              stageId: "l1",
+              sourceLabel: "Taxonomy Note-Taker",
+            },
+          ];
+        },
+      });
+    }
+
     const closeBtn = footer.createEl("button", { type: "button", text: "Close", cls: "mod-cta" });
     closeBtn.addEventListener("click", () => this.close());
   }

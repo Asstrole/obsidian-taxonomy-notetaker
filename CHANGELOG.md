@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.10] - 2027-01-01
+
+- Avionics Precision Instrument modernization across Note-Taker & Interactive Taxonomy Digest (820px shell, unclipped title/subtitle masthead, wrapped footer action cluster, rectangular LED filter keys, 100% Wayland zero-<select> custom Avionics dropdowns, and Modal Escape-key popover isolation).
+
 ## [1.16.9] - 2026-12-31
 
 - Unified [Ⓐ] Orb Suite & Active Study menu routing across Floating Selection Toolbar and Edge Rail, Dual-Open ([Open | ⧉]) pop-out parity in Interactive Taxonomy Digest, and atomic .tmp/.bak cross-session Atelier Cart persistence.
