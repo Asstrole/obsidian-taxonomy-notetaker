@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.16.12] - 2027-01-01
+
+- **Slim Avionics Sidebar Accordion Infrastructure & Illuminated Channel Tabs:** Synced the `9`-way single-line sidebar accordion rack (`pipeline-guide-ui.js` & `APORIA_UNIFIED_HEADER_CSS`), content-aware bounded sidebar height rebalancing, dynamic `.status-bar` bottom clearance, and illuminated `.aa-underline-tab.is-active` channel keys across dialogs and `[?]` Visual Studio Guides.
+- **VS-Code-Style Native Top-Tab Click-to-Fold (`aporia-ui-prefs.json`):** Clicking an already-selected native Obsidian sidebar tab icon folds that pane down to its `40px` icon bar (also accessible from the sidebar header context menu) to reclaim vertical screen space for suite instruments.
+
 ## [1.16.11] - 2027-01-01
 
 - Synced 17-way Pipeline & Visual Studio Guide catalog (api._rev = 5: L0 Living Frontier/Chaser, L3 5-Lens Synthesis Matrix, L5 41-Module Picker) and updated GitHub README documentation & Companion Suite ledger.
