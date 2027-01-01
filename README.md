@@ -11,11 +11,11 @@
 <img src="docs/layer-badge.svg" height="26" alt="L1 · CODING">
 
 <p><strong>Layer 1 · Semantic Coding Suite Plugin for Aporia Atelier</strong><br>
-<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.16.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">Zotero 7–11 Edition</a></sub></p>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.16.11</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">Zotero 7–11 Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <strong>L1 · Note-Taker</strong> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
-<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1160">What's New</a> · <a href="#installation">Install</a> · <a href="#try-everything-in-60-seconds-zero-downloads-required">60s Demo &amp; Quick Start</a> · <a href="#features">Features</a> · <a href="#network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v11611">What's New</a> · <a href="#installation">Install</a> · <a href="#try-everything-in-60-seconds-zero-downloads-required">60s Demo &amp; Quick Start</a> · <a href="#features">Features</a> · <a href="#network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
 
 </div>
 
@@ -37,11 +37,11 @@ Keyboard-first **semantic text colors, background highlights, and colored underl
 Works standalone in **any** Obsidian vault (**Desktop & Mobile**, `isDesktopOnly: false`, zero hard Zotero dependency) and stays in 1-to-1 parity with **[Taxonomy Note-Taker for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker)**.
 
 > **Aporia Atelier Suite (Full Local-First Architecture):**
-> - **L0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Native 3-pane Zotero 7–11 Local HTTP API library browser, in-tab PDF reader with exact-coordinate deep links, WYSIWYG Zotero notes, Visual Import Template Studio, and right-sidebar Hygiene Sentinel.
-> - **L1 · [Taxonomy Note-Taker for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** Identical semantic palette, `#subcode` chips, dockable edge rail, Nested Tag Tree Explorer, 2-way Obsidian ↔ Zotero color paste, and colored summary notes inside Zotero Desktop.
-> - **L1.5 · [Qualitative Studio for Obsidian](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.4`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.0`):** Plain-Markdown & Zotero CAQDAS indexing Note-Taker `<mark>` & `#subcode` chips with playable 24s audio waveform demo, draggable Bento co-occurrence/saturation grids, IRB Shield, and bidirectional REFI-QDA `.qdpx`.
-> - **L2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.4`) & [for Zotero](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.4`):** Verbatim-grounded multimodal AI highlighter (PDF, EPUB, HTML, `.vtt`/`.srt`/Whisper `.json`), Aporia Atelier Command Center, Research Radar V2, FSRS-4.5 + native Anki `.apkg` export, and 4-topology Visual Books.
-> - **L3–L5 · [Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.12.4`), [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.4` / [Zotero](https://github.com/Asstrole/zotero-evidence-loom) `v1.0.0`), [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.4`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.4`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.4`) & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0`):** Cross-corpus synthesis, zero-CLI `.docx` manuscript compilation & R&R Studio, Ambient Gutter verbatim auditing, multi-model AI workbench, encrypted multi-vault sync, and 33 MCP tools · 6 resources.
+> - **L0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.14`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.14`):** Native 3-pane Zotero 7–11 Local HTTP API library browser, Living Frontier snowballing & Multi-Reference Bibliography Chaser, in-tab PDF reader with exact-coordinate deep links, WYSIWYG Zotero notes, Visual Import Template Studio, and right-sidebar Hygiene Sentinel.
+> - **L1 · [Taxonomy Note-Taker for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.11`):** Identical semantic palette, `#subcode` chips, dockable edge rail, Nested Tag Tree Explorer, 2-way Obsidian ↔ Zotero color paste, and colored summary notes inside Zotero Desktop.
+> - **L1.5 · [Qualitative Studio for Obsidian](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.11`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.7`):** Plain-Markdown & Zotero CAQDAS indexing Note-Taker `<mark>` & `#subcode` chips with playable 24s audio waveform demo, draggable Bento co-occurrence/saturation grids, IRB Shield, and bidirectional REFI-QDA `.qdpx`.
+> - **L2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.11`) & [for Zotero](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.12`):** Verbatim-grounded multimodal AI & `$0.00` offline highlighter, Aporia Atelier Command Center + 6-Bay Package & Share Console, Research Radar V2, FSRS-4.5 + native Anki `.apkg` export, and 4-topology Visual Books.
+> - **L3–L5 · [Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.12.12` / [Zotero](https://github.com/Asstrole/zotero-taxonomy-constellation) `v1.6.12`), [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.11` / [Zotero](https://github.com/Asstrole/zotero-evidence-loom) `v1.0.7`), [Citation Provenance](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.11` / [Zotero](https://github.com/Asstrole/zotero-citation-provenance) `v1.1.12`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.11` / [Zotero](https://github.com/Asstrole/zotero-atelier-organon) `v1.1.11`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.11`) & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0`):** Cross-corpus synthesis & 5-Lens Synthesis Matrix, zero-CLI `.docx` manuscript compilation & R&R Studio, Ambient Gutter verbatim auditing, multi-model AI workbench, encrypted multi-vault sync, and 33 MCP tools · 6 resources.
 
 ![Floating swatch bar preview](docs/preview.svg)
 
@@ -52,6 +52,11 @@ Works standalone in **any** Obsidian vault (**Desktop & Mobile**, `isDesktopOnly
 ![Aporia Atelier Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
 ---
+
+### What's New in v1.16.11
+
+- **Unified `[Ⓐ]` Orb Menu Routing Across Floating Toolbar & Edge Rail + Avionics `TaxonomyDigestModal` (`820px`):** Wired Note-Taker's floating selection Orb (with upward-flip clearance near bottom viewport edges), docked Vertical Edge Rail Orb, and header seals directly to the **`L0 → L5 Suite & Active Study`** menu (`Shift+Click` → Command Center), widened `TaxonomyDigestModal` to `820px` with wrapped title/subtitle masthead, rectangular LED slot filter keys, Dual-Open **`[Open Note | ⧉]`** pop-out clusters, and wrapped footer actions.
+- **`100%` Wayland Zero-`<select>` Avionics Selectors, Atomic `.tmp`/`.bak` Atelier Cart Persistence & Upgraded `[?]` Studio Guides:** Replaced all native HTML `<select>` dropdowns in Note-Taker dialogs and Settings with custom Dark/Light Avionics selectors (featuring Modal `Escape`-key popover isolation), added crash-safe `.tmp`/`.bak` cross-session `[🛒]` Atelier Cart persistence, synced the `41`-module in-suite Organon Component Picker, and refreshed in-suite `[?]` Visual Studio Guides.
 
 ### What's New in v1.16.0
 
@@ -187,14 +192,14 @@ All core highlighting, formatting, Digest extraction, SVG Taxonomy Card generati
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Taxonomy Note-Taker for Obsidian* (Version 1.16.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-notetaker
+> Aporia Atelier. (2026). *Taxonomy Note-Taker for Obsidian* (Version 1.16.11) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-notetaker
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_obsidian_taxonomy_notetaker_2026,
   author  = {{Aporia Atelier}},
   title   = {Taxonomy Note-Taker for Obsidian},
-  version = {1.16.0},
+  version = {1.16.11},
   year    = {2026},
   url     = {https://github.com/Asstrole/obsidian-taxonomy-notetaker},
   license = {MIT}

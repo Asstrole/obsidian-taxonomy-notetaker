@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.11] - 2027-01-01
+
+- Synced 17-way Pipeline & Visual Studio Guide catalog (api._rev = 5: L0 Living Frontier/Chaser, L3 5-Lens Synthesis Matrix, L5 41-Module Picker) and updated GitHub README documentation & Companion Suite ledger.
+
 ## [1.16.10] - 2027-01-01
 
 - Avionics Precision Instrument modernization across Note-Taker & Interactive Taxonomy Digest (820px shell, unclipped title/subtitle masthead, wrapped footer action cluster, rectangular LED filter keys, 100% Wayland zero-<select> custom Avionics dropdowns, and Modal Escape-key popover isolation).
